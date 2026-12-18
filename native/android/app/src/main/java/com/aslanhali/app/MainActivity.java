@@ -8,6 +8,7 @@ import android.provider.Settings;
 import android.os.Build;
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.app.role.RoleManager;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -32,7 +33,6 @@ public class MainActivity extends BridgeActivity {
 
                 try {
 
-                    // Bildirim izni
                     if (key.equals("notifications")) {
 
                         if (Build.VERSION.SDK_INT >= 33) {
@@ -110,10 +110,33 @@ public class MainActivity extends BridgeActivity {
                             break;
 
                         case "callerId":
-                            intent = new Intent(
-                                Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS
-                            );
-                            break;
+
+                            if (Build.VERSION.SDK_INT >= 29) {
+
+                                RoleManager roleManager =
+                                    getSystemService(RoleManager.class);
+
+                                if (roleManager != null &&
+                                    roleManager.isRoleAvailable(
+                                        RoleManager.ROLE_CALL_SCREENING
+                                    )) {
+
+                                    Intent roleIntent =
+                                        roleManager.createRequestRoleIntent(
+                                            RoleManager.ROLE_CALL_SCREENING
+                                        );
+
+                                    startActivity(roleIntent);
+
+                                } else {
+                                    openAppSettings();
+                                }
+
+                            } else {
+                                openAppSettings();
+                            }
+
+                            return;
 
                         default:
                             intent = new Intent(
@@ -126,15 +149,18 @@ public class MainActivity extends BridgeActivity {
                     startActivity(intent);
 
                 } catch (Exception e) {
-
-                    Intent fallback = new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())
-                    );
-
-                    startActivity(fallback);
+                    openAppSettings();
                 }
             });
         }
+
+        private void openAppSettings() {
+            Intent fallback = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName())
+            );
+
+            startActivity(fallback);
+        }
     }
-                                              }
+}
