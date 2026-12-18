@@ -64,11 +64,7 @@ public class MainActivity extends BridgeActivity {
                     .equals(info.permission);
 
         } catch (Exception e) {
-            android.util.Log.e(
-                "AslanHali",
-                "Servis kontrol hatası",
-                e
-            );
+            android.util.Log.e("AslanHali", "Service check error", e);
             return false;
         }
     }
@@ -131,15 +127,14 @@ public class MainActivity extends BridgeActivity {
                 openCallerIdRole();
             } else {
                 openCallerIdAfterPermission = false;
-                showMessage("Gerekli telefon izinleri verilmedi.");
+                showMessage("Telefon izinleri verilmedi.");
             }
         }
     }
 
     private void openCallerIdRole() {
-
         if (Build.VERSION.SDK_INT < 29) {
-            showMessage("Call Screening için Android 10 veya üzeri gerekiyor.");
+            showMessage("Android 10 veya üzeri gerekiyor.");
             return;
         }
 
@@ -147,19 +142,226 @@ public class MainActivity extends BridgeActivity {
             RoleManager rm = getSystemService(RoleManager.class);
 
             if (rm == null) {
-                showMessage("Android rol yöneticisi bulunamadı.");
+                showMessage("RoleManager bulunamadi.");
                 return;
             }
 
             if (!rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-                showMessage("Bu cihaz Call Screening rolünü desteklemiyor.");
+                showMessage("Call Screening bu cihazda kullanilamiyor.");
                 return;
             }
 
             if (rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-                showMessage("Aslan Halı arayan kimliği zaten etkin.");
+                showMessage("Arayan kimligi zaten etkin.");
                 return;
             }
 
             if (!isScreeningServiceRegistered()) {
-                showMessage("As
+                showMessage("Aslan Hali arama servisi APK icinde bulunamadi.");
+                return;
+            }
+
+            Intent intent = rm.createRequestRoleIntent(
+                RoleManager.ROLE_CALL_SCREENING
+            );
+
+            startActivityForResult(intent, CALL_SCREENING_REQUEST);
+
+        } catch (Exception e) {
+            showMessage("Rol hatasi: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(
+        int requestCode,
+        int resultCode,
+        Intent data
+    ) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == CALL_SCREENING_REQUEST) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = getSystemService(RoleManager.class);
+
+                if (rm != null &&
+                    rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                    showMessage("Arayan kimligi etkinlestirildi.");
+                } else {
+                    showMessage("Arayan kimligi rolu verilmedi.");
+                }
+            }
+        }
+    }
+
+    private void openAppSettings() {
+        Intent intent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + getPackageName())
+        );
+
+        startActivity(intent);
+    }
+
+    public class AndroidAslanBridge {
+
+        @JavascriptInterface
+        public String getStatus() {
+            try {
+                JSONObject result = new JSONObject();
+
+                boolean phone = hasPermission(
+                    Manifest.permission.READ_PHONE_STATE
+                );
+
+                boolean callLog = hasPermission(
+                    Manifest.permission.READ_CALL_LOG
+                );
+
+                boolean contacts = hasPermission(
+                    Manifest.permission.READ_CONTACTS
+                );
+
+                boolean phoneNumbers = Build.VERSION.SDK_INT < 26 ||
+                    hasPermission(Manifest.permission.READ_PHONE_NUMBERS);
+
+                boolean notifications = Build.VERSION.SDK_INT < 33 ||
+                    hasPermission(Manifest.permission.POST_NOTIFICATIONS);
+
+                boolean overlay =
+                    Settings.canDrawOverlays(MainActivity.this);
+
+                PowerManager pm =
+                    (PowerManager) getSystemService(POWER_SERVICE);
+
+                boolean battery = Build.VERSION.SDK_INT < 23 ||
+                    pm.isIgnoringBatteryOptimizations(getPackageName());
+
+                boolean fullScreen = Build.VERSION.SDK_INT < 34 ||
+                    getSystemService(NotificationManager.class)
+                    .canUseFullScreenIntent();
+
+                boolean callScreening = false;
+                boolean roleAvailable = false;
+
+                if (Build.VERSION.SDK_INT >= 29) {
+                    RoleManager rm = getSystemService(RoleManager.class);
+
+                    if (rm != null) {
+                        roleAvailable = rm.isRoleAvailable(
+                            RoleManager.ROLE_CALL_SCREENING
+                        );
+
+                        callScreening = rm.isRoleHeld(
+                            RoleManager.ROLE_CALL_SCREENING
+                        );
+                    }
+                }
+
+                boolean service = isScreeningServiceRegistered();
+
+                result.put("phone", phone);
+                result.put("callLog", callLog);
+                result.put("contacts", contacts);
+                result.put("phoneNumbers", phoneNumbers);
+                result.put("notifications", notifications);
+                result.put("overlay", overlay);
+                result.put("battery", battery);
+                result.put("fullScreen", fullScreen);
+                result.put("callScreening", callScreening);
+                result.put("roleAvailable", roleAvailable);
+                result.put("service", service);
+
+                return result.toString();
+
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void openSetting(String key) {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent;
+
+                    switch (key) {
+                        case "callerId":
+                            openCallerIdAfterPermission = true;
+                            requestPhonePermissions();
+                            return;
+
+                        case "notifications":
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                !hasPermission(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )) {
+                                requestPermissions(
+                                    new String[]{
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    },
+                                    1001
+                                );
+                                return;
+                            }
+
+                            intent = new Intent(
+                                Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                            );
+
+                            intent.putExtra(
+                                Settings.EXTRA_APP_PACKAGE,
+                                getPackageName()
+                            );
+                            break;
+
+                        case "overlay":
+                            intent = new Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            break;
+
+                        case "battery":
+                            intent = new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            break;
+
+                        case "fullScreen":
+                            if (Build.VERSION.SDK_INT >= 34) {
+                                intent = new Intent(
+                                    "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
+                                );
+
+                                intent.setData(
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                            } else {
+                                intent = new Intent(
+                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                );
+
+                                intent.putExtra(
+                                    Settings.EXTRA_APP_PACKAGE,
+                                    getPackageName()
+                                );
+                            }
+                            break;
+
+                        default:
+                            openAppSettings();
+                            return;
+                    }
+
+                    startActivity(intent);
+
+                } catch (Exception e) {
+                    showMessage("Ayar acilamadi: " + e.getMessage());
+                    openAppSettings();
+                }
+            });
+        }
+    }
+}
