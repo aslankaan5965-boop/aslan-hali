@@ -1,58 +1,65 @@
 name: Build Aslan Hali APK
-
 on:
-workflow_dispatch:
-push:
-branches:
-- main
-
+  workflow_dispatch:
+  push:
+    branches: [ main ]
 jobs:
-build:
-runs-on: ubuntu-latest
-
-steps:
-  - name: Repository checkout
-    uses: actions/checkout@v4
-
-  - name: Java kurulumu
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: '17'
-
-  - name: Node kurulumu
-    uses: actions/setup-node@v4
-    with:
-      node-version: '20'
-
-  - name: Android proje hazırlığı
-    run: |
-      npm install
-      mkdir -p www
-      cp index.html www/index.html
-      npx cap add android
-
-  - name: Android izinlerini ekle
-    run: |
-      MANIFEST="android/app/src/main/AndroidManifest.xml"
-      sed -i '/<application/i\    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />' "$MANIFEST"
-
-  - name: Android izin kodunu yerleştir
-    run: |
-      mkdir -p android/app/src/main/java/com/aslanhali/app
-      cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
-
-  - name: Android senkronizasyonu
-    run: npx cap sync android
-
-  - name: APK oluştur
-    run: |
-      cd android
-      chmod +x gradlew
-      ./gradlew assembleDebug
-
-  - name: APK dosyasını kaydet
-    uses: actions/upload-artifact@v4
-    with:
-      name: Aslan-Hali-APK
-      path: android/app/build/outputs/apk/debug/app-debug.apk
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install dependencies
+        run: npm install
+      - name: Prepare web assets
+        run: mkdir -p www && cp index.html www/index.html
+      - name: Create Android project
+        run: npx cap add android
+      - name: Install native Android settings bridge
+        run: |
+          mkdir -p android/app/src/main/java/com/aslanhali/app
+          cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
+      - name: Add Android special permissions to manifest
+        run: |
+          python3 - <<'PYMANIFEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          android_ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android_ns)
+          permission = "android.permission.SYSTEM_ALERT_WINDOW"
+          exists = any(
+              item.tag == "uses-permission" and item.get(f"{{{android_ns}}}name") == permission
+              for item in root
+          )
+          if not exists:
+              node = ET.Element("uses-permission")
+              node.set(f"{{{android_ns}}}name", permission)
+              root.insert(0, node)
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print(f"Added {permission} to {manifest}")
+          PYMANIFEST
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aslan-Hali-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
