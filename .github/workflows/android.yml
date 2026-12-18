@@ -6,6 +6,9 @@ name: Build Aslan Hali APK
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,7 +49,11 @@ jobs:
           <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />' "$MANIFEST"
 
           sed -i '/<\/application>/i\
-          <service android:name="com.aslanhali.app.CallScreeningService" android:permission="android.permission.BIND_SCREENING_SERVICE" android:exported="true">\
+          <service\
+              android:name="com.aslanhali.app.CallScreeningService"\
+              android:label="Aslan Hali"\
+              android:permission="android.permission.BIND_SCREENING_SERVICE"\
+              android:exported="true">\
               <intent-filter>\
                   <action android:name="android.telecom.CallScreeningService" />\
               </intent-filter>\
@@ -61,9 +68,16 @@ jobs:
       - name: Android senkronizasyonu
         run: npx cap sync android
 
-      - name: Android izinlerini kontrol et
+      - name: Android izinlerini ve servisini kontrol et
         run: |
+          echo "=== TELEFON İZİNLERİ ==="
           grep -n "READ_PHONE_STATE\|READ_CALL_LOG\|READ_CONTACTS\|READ_PHONE_NUMBERS" android/app/src/main/AndroidManifest.xml
+
+          echo "=== ARAMA TARAMA SERVİSİ ==="
+          grep -n -A 8 -B 2 "CallScreeningService" android/app/src/main/AndroidManifest.xml
+
+          echo "=== UYGULAMA PAKETİ ==="
+          grep -n "applicationId\|namespace" android/app/build.gradle
 
       - name: APK oluştur
         run: |
