@@ -26,6 +26,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
         try {
             Uri handle = details.getHandle();
+
             if (handle != null) {
                 phone = handle.getSchemeSpecificPart();
             }
@@ -34,10 +35,13 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             showCallerNotification(phone);
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Incoming call handling error", e);
+            android.util.Log.e(
+                "AslanHali",
+                "Incoming call handling error",
+                e
+            );
         }
 
-        // Gelen aramalar engellenmez.
         CallResponse response = new CallResponse.Builder()
             .setDisallowCall(false)
             .setRejectCall(false)
@@ -63,9 +67,9 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             call.put("phone", phone);
             call.put("direction", "incoming");
             call.put("time", System.currentTimeMillis());
+
             calls.put(call);
 
-            // Son 200 aramayı sakla.
             JSONArray recent = new JSONArray();
             int start = Math.max(0, calls.length() - 200);
 
@@ -78,7 +82,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 .apply();
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Call history save error", e);
+            android.util.Log.e(
+                "AslanHali",
+                "Call history save error",
+                e
+            );
         }
     }
 
@@ -92,9 +100,16 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         String message;
 
         if (registered) {
-            title = customer.optString("name", "Kayıtlı Müşteri");
+            title = customer.optString(
+                "name",
+                "Kayıtlı Müşteri"
+            );
 
-            String customerPhone = customer.optString("phone", phone);
+            String customerPhone = customer.optString(
+                "phone",
+                phone
+            );
+
             String address = customer.optString("addr", "");
             String note = customer.optString("note", "");
 
@@ -114,7 +129,10 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
         } else {
             title = "Yeni Müşteri";
-            message = "Bu numara sistemde kayıtlı değil.\nTelefon: " + phone;
+
+            message =
+                "Bu numara sistemde kayıtlı değil.\nTelefon: "
+                + phone;
         }
 
         Intent launchIntent = getPackageManager()
@@ -129,7 +147,10 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             );
 
             launchIntent.putExtra("caller_number", phone);
-            launchIntent.putExtra("caller_registered", registered);
+            launchIntent.putExtra(
+                "caller_registered",
+                registered
+            );
 
             int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
 
@@ -187,3 +208,76 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             JSONArray customers = new JSONArray(
                 prefs.getString("customers", "[]")
             );
+
+            String incomingKey = phoneKey(incomingPhone);
+
+            if (incomingKey.isEmpty()) {
+                return null;
+            }
+
+            for (int i = 0; i < customers.length(); i++) {
+                JSONObject customer =
+                    customers.optJSONObject(i);
+
+                if (customer == null) {
+                    continue;
+                }
+
+                String savedKey = phoneKey(
+                    customer.optString("phone", "")
+                );
+
+                if (!savedKey.isEmpty()
+                    && savedKey.equals(incomingKey)) {
+                    return customer;
+                }
+            }
+
+        } catch (Exception e) {
+            android.util.Log.e(
+                "AslanHali",
+                "Customer lookup error",
+                e
+            );
+        }
+
+        return null;
+    }
+
+    private String phoneKey(String value) {
+        if (value == null) {
+            return "";
+        }
+
+        String digits = value.replaceAll("[^0-9]", "");
+
+        if (digits.length() > 10) {
+            digits = digits.substring(digits.length() - 10);
+        }
+
+        return digits;
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+            NotificationChannel channel =
+                new NotificationChannel(
+                    CHANNEL_ID,
+                    "Gelen Aramalar",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+
+            channel.setDescription(
+                "Aslan Halı müşteri arama bilgileri"
+            );
+
+            NotificationManager manager =
+                getSystemService(NotificationManager.class);
+
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+}
