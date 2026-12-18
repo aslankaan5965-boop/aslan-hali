@@ -24,44 +24,29 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
-    private class AndroidAslanBridge {
+    public class AndroidAslanBridge {
 
         @JavascriptInterface
         public void openSetting(String key) {
 
             runOnUiThread(() -> {
-
                 try {
-
                     if (key.equals("notifications")) {
 
-                        if (Build.VERSION.SDK_INT >= 33) {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
 
-                            if (checkSelfPermission(
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) != PackageManager.PERMISSION_GRANTED) {
-
-                                requestPermissions(
-                                    new String[]{
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    },
-                                    1001
-                                );
-
-                                return;
-                            }
+                            requestPermissions(
+                                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                                1001
+                            );
+                            return;
                         }
 
-                        Intent notificationIntent = new Intent(
-                            Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                        );
-
-                        notificationIntent.putExtra(
-                            Settings.EXTRA_APP_PACKAGE,
-                            getPackageName()
-                        );
-
-                        startActivity(notificationIntent);
+                        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        startActivity(intent);
                         return;
                     }
 
@@ -77,17 +62,10 @@ public class MainActivity extends BridgeActivity {
                             break;
 
                         case "battery":
-                            if (Build.VERSION.SDK_INT >= 23) {
-                                intent = new Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:" + getPackageName())
-                                );
-                            } else {
-                                intent = new Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName())
-                                );
-                            }
+                            intent = new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())
+                            );
                             break;
 
                         case "fullScreen":
@@ -95,47 +73,31 @@ public class MainActivity extends BridgeActivity {
                                 intent = new Intent(
                                     "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
                                 );
-                                intent.setData(
-                                    Uri.parse("package:" + getPackageName())
-                                );
+                                intent.setData(Uri.parse("package:" + getPackageName()));
                             } else {
-                                intent = new Intent(
-                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                );
-                                intent.putExtra(
-                                    Settings.EXTRA_APP_PACKAGE,
-                                    getPackageName()
-                                );
+                                intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
                             }
                             break;
 
                         case "callerId":
-
                             if (Build.VERSION.SDK_INT >= 29) {
-
-                                RoleManager roleManager =
-                                    getSystemService(RoleManager.class);
+                                RoleManager roleManager = getSystemService(RoleManager.class);
 
                                 if (roleManager != null &&
-                                    roleManager.isRoleAvailable(
-                                        RoleManager.ROLE_CALL_SCREENING
-                                    )) {
+                                    roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
 
-                                    Intent roleIntent =
+                                    startActivity(
                                         roleManager.createRequestRoleIntent(
                                             RoleManager.ROLE_CALL_SCREENING
-                                        );
-
-                                    startActivity(roleIntent);
-
+                                        )
+                                    );
                                 } else {
                                     openAppSettings();
                                 }
-
                             } else {
                                 openAppSettings();
                             }
-
                             return;
 
                         default:
@@ -146,21 +108,4 @@ public class MainActivity extends BridgeActivity {
                             break;
                     }
 
-                    startActivity(intent);
-
-                } catch (Exception e) {
-                    openAppSettings();
-                }
-            });
-        }
-
-        private void openAppSettings() {
-            Intent fallback = new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName())
-            );
-
-            startActivity(fallback);
-        }
-    }
-}
+                   
