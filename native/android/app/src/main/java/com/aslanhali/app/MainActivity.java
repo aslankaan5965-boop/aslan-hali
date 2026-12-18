@@ -38,7 +38,6 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void requestPhonePermissions() {
-
         java.util.ArrayList<String> permissions =
             new java.util.ArrayList<>();
 
@@ -82,7 +81,6 @@ public class MainActivity extends BridgeActivity {
         );
 
         if (requestCode == PHONE_PERMISSION_REQUEST) {
-
             boolean allGranted = true;
 
             for (int result : grantResults) {
@@ -110,20 +108,16 @@ public class MainActivity extends BridgeActivity {
     private void openCallerIdRole() {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-
                 RoleManager rm = getSystemService(RoleManager.class);
 
                 if (rm != null &&
                     rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
 
                     if (!rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-
                         Intent intent = rm.createRequestRoleIntent(
                             RoleManager.ROLE_CALL_SCREENING
                         );
-
                         startActivity(intent);
-
                     } else {
                         Toast.makeText(
                             this,
@@ -131,15 +125,12 @@ public class MainActivity extends BridgeActivity {
                             Toast.LENGTH_LONG
                         ).show();
                     }
-
                 } else {
                     openAppSettings();
                 }
-
             } else {
                 openAppSettings();
             }
-
         } catch (Exception e) {
             Toast.makeText(
                 this,
@@ -149,6 +140,16 @@ public class MainActivity extends BridgeActivity {
 
             openAppSettings();
         }
+    }
+
+    // Uygulama ayarlarını açar.
+    private void openAppSettings() {
+        Intent intent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + getPackageName())
+        );
+
+        startActivity(intent);
     }
 
     public class AndroidAslanBridge {
@@ -225,7 +226,6 @@ public class MainActivity extends BridgeActivity {
                     Intent intent;
 
                     switch (key) {
-
                         case "callerId":
                             openCallerIdAfterPermission = true;
                             requestPhonePermissions();
@@ -240,7 +240,8 @@ public class MainActivity extends BridgeActivity {
                                 requestPermissions(
                                     new String[]{
                                         Manifest.permission.POST_NOTIFICATIONS
-                                    }, 1001
+                                    },
+                                    1001
                                 );
                                 return;
                             }
@@ -301,15 +302,6 @@ public class MainActivity extends BridgeActivity {
                     openAppSettings();
                 }
             });
-        }
-
-        private void openAppSettings() {
-            Intent intent = new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName())
-            );
-
-            startActivity(intent);
         }
     }
 }
