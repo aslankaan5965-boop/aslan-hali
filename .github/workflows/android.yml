@@ -68,6 +68,10 @@ jobs:
       - name: Android senkronizasyonu
         run: npx cap sync android
 
+      - name: Gradle indirme zaman aşımını artır
+        run: |
+          sed -i '/^distributionUrl=/i networkTimeout=120000' android/gradle/wrapper/gradle-wrapper.properties
+
       - name: Android izinlerini ve servisini kontrol et
         run: |
           echo "=== TELEFON İZİNLERİ ==="
