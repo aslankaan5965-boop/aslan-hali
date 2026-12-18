@@ -32,15 +32,19 @@ jobs:
           cp index.html www/index.html
           npx cap add android
 
-      - name: Android izinlerini ekle
+      - name: Android izinlerini ve servisini ekle
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
+
           sed -i '/<application/i\    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' "$MANIFEST"
 
-      - name: Android izin kodunu yerleştir
+          sed -i '/<\/application>/i\        <service android:name="com.aslanhali.app.CallScreeningService" android:permission="android.permission.BIND_SCREENING_SERVICE" android:exported="true">\n            <intent-filter>\n                <action android:name="android.telecom.CallScreeningService" />\n            </intent-filter>\n        </service>' "$MANIFEST"
+
+      - name: Android Java dosyalarını yerleştir
         run: |
           mkdir -p android/app/src/main/java/com/aslanhali/app
           cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
+          cp native/android/app/src/main/java/com/aslanhali/app/CallScreeningService.java android/app/src/main/java/com/aslanhali/app/CallScreeningService.java
 
       - name: Android senkronizasyonu
         run: npx cap sync android
