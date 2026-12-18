@@ -11,12 +11,16 @@ import android.content.pm.PackageManager;
 import android.app.role.RoleManager;
 import android.os.PowerManager;
 import android.app.NotificationManager;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+    private static final int PHONE_PERMISSION_REQUEST = 2001;
+    private boolean openCallerIdAfterPermission = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -28,6 +32,125 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
+    private boolean hasPermission(String permission) {
+        return checkSelfPermission(permission)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestPhonePermissions() {
+
+        java.util.ArrayList<String> permissions =
+            new java.util.ArrayList<>();
+
+        if (!hasPermission(Manifest.permission.READ_PHONE_STATE)) {
+            permissions.add(Manifest.permission.READ_PHONE_STATE);
+        }
+
+        if (!hasPermission(Manifest.permission.READ_CALL_LOG)) {
+            permissions.add(Manifest.permission.READ_CALL_LOG);
+        }
+
+        if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
+            permissions.add(Manifest.permission.READ_CONTACTS);
+        }
+
+        if (Build.VERSION.SDK_INT >= 26 &&
+            !hasPermission(Manifest.permission.READ_PHONE_NUMBERS)) {
+            permissions.add(Manifest.permission.READ_PHONE_NUMBERS);
+        }
+
+        if (!permissions.isEmpty()) {
+            requestPermissions(
+                permissions.toArray(new String[0]),
+                PHONE_PERMISSION_REQUEST
+            );
+        } else {
+            openCallerIdRole();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+        int requestCode,
+        String[] permissions,
+        int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        );
+
+        if (requestCode == PHONE_PERMISSION_REQUEST) {
+
+            boolean allGranted = true;
+
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    allGranted = false;
+                    break;
+                }
+            }
+
+            if (allGranted && openCallerIdAfterPermission) {
+                openCallerIdAfterPermission = false;
+                openCallerIdRole();
+            } else {
+                openCallerIdAfterPermission = false;
+
+                Toast.makeText(
+                    this,
+                    "Arayan kimliği için gerekli izinleri vermen gerekiyor.",
+                    Toast.LENGTH_LONG
+                ).show();
+            }
+        }
+    }
+
+    private void openCallerIdRole() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+
+                RoleManager rm = getSystemService(RoleManager.class);
+
+                if (rm != null &&
+                    rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+
+                    if (!rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+
+                        Intent intent = rm.createRequestRoleIntent(
+                            RoleManager.ROLE_CALL_SCREENING
+                        );
+
+                        startActivity(intent);
+
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Arayan kimliği rolü zaten etkin.",
+                            Toast.LENGTH_LONG
+                        ).show();
+                    }
+
+                } else {
+                    openAppSettings();
+                }
+
+            } else {
+                openAppSettings();
+            }
+
+        } catch (Exception e) {
+            Toast.makeText(
+                this,
+                "Arayan kimliği açılamadı: " + e.getMessage(),
+                Toast.LENGTH_LONG
+            ).show();
+
+            openAppSettings();
+        }
+    }
+
     public class AndroidAslanBridge {
 
         @JavascriptInterface
@@ -35,20 +158,26 @@ public class MainActivity extends BridgeActivity {
             try {
                 JSONObject result = new JSONObject();
 
-                boolean phone = checkSelfPermission(
+                boolean phone = hasPermission(
                     Manifest.permission.READ_PHONE_STATE
-                ) == PackageManager.PERMISSION_GRANTED;
+                );
 
-                boolean callLog = checkSelfPermission(
+                boolean callLog = hasPermission(
                     Manifest.permission.READ_CALL_LOG
-                ) == PackageManager.PERMISSION_GRANTED;
+                );
+
+                boolean contacts = hasPermission(
+                    Manifest.permission.READ_CONTACTS
+                );
+
+                boolean phoneNumbers = Build.VERSION.SDK_INT < 26 ||
+                    hasPermission(Manifest.permission.READ_PHONE_NUMBERS);
 
                 boolean notifications = Build.VERSION.SDK_INT < 33 ||
-                    checkSelfPermission(
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED;
+                    hasPermission(Manifest.permission.POST_NOTIFICATIONS);
 
-                boolean overlay = Settings.canDrawOverlays(MainActivity.this);
+                boolean overlay =
+                    Settings.canDrawOverlays(MainActivity.this);
 
                 PowerManager pm =
                     (PowerManager) getSystemService(POWER_SERVICE);
@@ -73,6 +202,8 @@ public class MainActivity extends BridgeActivity {
 
                 result.put("phone", phone);
                 result.put("callLog", callLog);
+                result.put("contacts", contacts);
+                result.put("phoneNumbers", phoneNumbers);
                 result.put("notifications", notifications);
                 result.put("overlay", overlay);
                 result.put("battery", battery);
@@ -95,11 +226,16 @@ public class MainActivity extends BridgeActivity {
 
                     switch (key) {
 
+                        case "callerId":
+                            openCallerIdAfterPermission = true;
+                            requestPhonePermissions();
+                            return;
+
                         case "notifications":
                             if (Build.VERSION.SDK_INT >= 33 &&
-                                checkSelfPermission(
+                                !hasPermission(
                                     Manifest.permission.POST_NOTIFICATIONS
-                                ) != PackageManager.PERMISSION_GRANTED) {
+                                )) {
 
                                 requestPermissions(
                                     new String[]{
@@ -112,6 +248,7 @@ public class MainActivity extends BridgeActivity {
                             intent = new Intent(
                                 Settings.ACTION_APP_NOTIFICATION_SETTINGS
                             );
+
                             intent.putExtra(
                                 Settings.EXTRA_APP_PACKAGE,
                                 getPackageName()
@@ -137,6 +274,7 @@ public class MainActivity extends BridgeActivity {
                                 intent = new Intent(
                                     "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
                                 );
+
                                 intent.setData(
                                     Uri.parse("package:" + getPackageName())
                                 );
@@ -144,34 +282,13 @@ public class MainActivity extends BridgeActivity {
                                 intent = new Intent(
                                     Settings.ACTION_APP_NOTIFICATION_SETTINGS
                                 );
+
                                 intent.putExtra(
                                     Settings.EXTRA_APP_PACKAGE,
                                     getPackageName()
                                 );
                             }
                             break;
-
-                        case "callerId":
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                RoleManager rm =
-                                    getSystemService(RoleManager.class);
-
-                                if (rm != null &&
-                                    rm.isRoleAvailable(
-                                        RoleManager.ROLE_CALL_SCREENING
-                                    )) {
-                                    startActivity(
-                                        rm.createRequestRoleIntent(
-                                            RoleManager.ROLE_CALL_SCREENING
-                                        )
-                                    );
-                                } else {
-                                    openAppSettings();
-                                }
-                            } else {
-                                openAppSettings();
-                            }
-                            return;
 
                         default:
                             openAppSettings();
@@ -191,6 +308,7 @@ public class MainActivity extends BridgeActivity {
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName())
             );
+
             startActivity(intent);
         }
     }
