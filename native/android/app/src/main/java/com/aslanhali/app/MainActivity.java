@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
 import android.os.Build;
+import android.Manifest;
+import android.content.pm.PackageManager;
+
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -27,39 +30,61 @@ public class MainActivity extends BridgeActivity {
 
             runOnUiThread(() -> {
 
-                Intent intent = new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName())
-                );
-
                 try {
+
+                    // Bildirim izni
+                    if (key.equals("notifications")) {
+
+                        if (Build.VERSION.SDK_INT >= 33) {
+
+                            if (checkSelfPermission(
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED) {
+
+                                requestPermissions(
+                                    new String[]{
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    },
+                                    1001
+                                );
+
+                                return;
+                            }
+                        }
+
+                        Intent notificationIntent = new Intent(
+                            Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        );
+
+                        notificationIntent.putExtra(
+                            Settings.EXTRA_APP_PACKAGE,
+                            getPackageName()
+                        );
+
+                        startActivity(notificationIntent);
+                        return;
+                    }
+
+                    Intent intent;
 
                     switch (key) {
 
-                        case "notifications":
-                            if (Build.VERSION.SDK_INT >= 26) {
-                                intent = new Intent(
-                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                ).putExtra(
-                                    Settings.EXTRA_APP_PACKAGE,
-                                    getPackageName()
-                                );
-                            }
-                            break;
-
                         case "overlay":
-                            if (Build.VERSION.SDK_INT >= 23) {
-                                intent = new Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:" + getPackageName())
-                                );
-                            }
+                            intent = new Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())
+                            );
                             break;
 
                         case "battery":
                             if (Build.VERSION.SDK_INT >= 23) {
                                 intent = new Intent(
                                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                            } else {
+                                intent = new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                     Uri.parse("package:" + getPackageName())
                                 );
                             }
@@ -69,13 +94,15 @@ public class MainActivity extends BridgeActivity {
                             if (Build.VERSION.SDK_INT >= 34) {
                                 intent = new Intent(
                                     "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
-                                ).setData(
+                                );
+                                intent.setData(
                                     Uri.parse("package:" + getPackageName())
                                 );
-                            } else if (Build.VERSION.SDK_INT >= 26) {
+                            } else {
                                 intent = new Intent(
                                     Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                ).putExtra(
+                                );
+                                intent.putExtra(
                                     Settings.EXTRA_APP_PACKAGE,
                                     getPackageName()
                                 );
@@ -88,7 +115,6 @@ public class MainActivity extends BridgeActivity {
                             );
                             break;
 
-                        case "appPermissions":
                         default:
                             intent = new Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -97,24 +123,18 @@ public class MainActivity extends BridgeActivity {
                             break;
                     }
 
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(intent);
 
                 } catch (Exception e) {
 
-                    try {
-                        Intent fallback = new Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + getPackageName())
-                        );
+                    Intent fallback = new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())
+                    );
 
-                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(fallback);
-
-                    } catch (Exception ignored) {
-                    }
+                    startActivity(fallback);
                 }
             });
         }
     }
-}
+                                              }
