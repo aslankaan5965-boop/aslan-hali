@@ -134,7 +134,7 @@ public class MainActivity extends BridgeActivity {
 
     private void openCallerIdRole() {
         if (Build.VERSION.SDK_INT < 29) {
-            showMessage("Android 10 veya üzeri gerekiyor.");
+            showMessage("Android 10 veya Ã¼zeri gerekiyor.");
             return;
         }
 
