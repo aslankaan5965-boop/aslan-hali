@@ -49,6 +49,13 @@ jobs:
       - name: Android senkronizasyonu
         run: npx cap sync android
 
+      - name: Arayan kimliği servisini kontrol et
+        run: |
+          echo "=== CALL SCREENING SERVICE ==="
+          grep -n -A 5 -B 2 "CallScreeningService" android/app/src/main/AndroidManifest.xml
+          echo "=== UYGULAMA PAKETİ ==="
+          grep -n "applicationId\|namespace" android/app/build.gradle
+
       - name: APK oluştur
         run: |
           cd android
