@@ -29,83 +29,103 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void openSetting(String key) {
 
-            runOnUiThread(() -> {
-                try {
-                    if (key.equals("notifications")) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
 
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                            != PackageManager.PERMISSION_GRANTED) {
+                    try {
 
-                            requestPermissions(
-                                new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                                1001
-                            );
+                        Intent intent;
+
+                        if ("notifications".equals(key)) {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                                != PackageManager.PERMISSION_GRANTED) {
+
+                                requestPermissions(
+                                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                                    1001
+                                );
+                                return;
+                            }
+
+                            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                            startActivity(intent);
                             return;
                         }
 
-                        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-                        startActivity(intent);
-                        return;
-                    }
+                        switch (key) {
 
-                    Intent intent;
-
-                    switch (key) {
-
-                        case "overlay":
-                            intent = new Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:" + getPackageName())
-                            );
-                            break;
-
-                        case "battery":
-                            intent = new Intent(
-                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:" + getPackageName())
-                            );
-                            break;
-
-                        case "fullScreen":
-                            if (Build.VERSION.SDK_INT >= 34) {
+                            case "overlay":
                                 intent = new Intent(
-                                    "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())
                                 );
-                                intent.setData(Uri.parse("package:" + getPackageName()));
-                            } else {
-                                intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-                            }
-                            break;
+                                break;
 
-                        case "callerId":
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                RoleManager roleManager = getSystemService(RoleManager.class);
+                            case "battery":
+                                intent = new Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                                break;
 
-                                if (roleManager != null &&
-                                    roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-
-                                    startActivity(
-                                        roleManager.createRequestRoleIntent(
-                                            RoleManager.ROLE_CALL_SCREENING
-                                        )
+                            case "fullScreen":
+                                if (Build.VERSION.SDK_INT >= 34) {
+                                    intent = new Intent(
+                                        "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
                                     );
+                                    intent.setData(Uri.parse("package:" + getPackageName()));
+                                } else {
+                                    intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                                    intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                                }
+                                break;
+
+                            case "callerId":
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    RoleManager roleManager = getSystemService(RoleManager.class);
+
+                                    if (roleManager != null &&
+                                        roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                                        startActivity(
+                                            roleManager.createRequestRoleIntent(
+                                                RoleManager.ROLE_CALL_SCREENING
+                                            )
+                                        );
+                                    } else {
+                                        openAppSettings();
+                                    }
                                 } else {
                                     openAppSettings();
                                 }
-                            } else {
-                                openAppSettings();
-                            }
-                            return;
+                                return;
 
-                        default:
-                            intent = new Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:" + getPackageName())
-                            );
-                            break;
+                            default:
+                                intent = new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                                break;
+                        }
+
+                        startActivity(intent);
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        openAppSettings();
                     }
+                }
+            });
+        }
 
-                   
+        private void openAppSettings() {
+            Intent intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName())
+            );
+            startActivity(intent);
+        }
+    }
+}
