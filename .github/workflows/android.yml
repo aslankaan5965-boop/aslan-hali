@@ -32,8 +32,14 @@ jobs:
           cp index.html www/index.html
           npx cap add android
 
+      - name: Diğer uygulamaların üzerinde gösterme izni
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' "$MANIFEST"
+
       - name: Android izin kodunu yerleştir
         run: |
+          mkdir -p android/app/src/main/java/com/aslanhali/app
           cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
 
       - name: Android senkronizasyonu
