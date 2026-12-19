@@ -3,6 +3,7 @@ package com.aslanhali.app;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.ComponentName;
 import android.net.Uri;
 import android.provider.Settings;
@@ -16,6 +17,7 @@ import android.app.NotificationManager;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -33,24 +35,6 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().addJavascriptInterface(
             new AndroidAslanBridge(),
             "AndroidAslan"
-        );
-    }
-
-    // TELEFONUN FİZİKSEL GERİ TUŞU
-    @Override
-    public void onBackPressed() {
-        if (getBridge() == null || getBridge().getWebView() == null) {
-            super.onBackPressed();
-            return;
-        }
-
-        getBridge().getWebView().evaluateJavascript(
-            "(function(){return typeof window.__appBack === 'function' ? window.__appBack() : false;})()",
-            value -> {
-                if (!"true".equals(value)) {
-                    MainActivity.super.onBackPressed();
-                }
-            }
         );
     }
 
@@ -222,6 +206,43 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class AndroidAslanBridge {
+
+        @JavascriptInterface
+        public void setCustomers(String customersJson) {
+            try {
+                // Only accept valid JSON arrays; don't overwrite saved data on bad input.
+                JSONArray customers = new JSONArray(customersJson);
+                SharedPreferences prefs = getSharedPreferences(
+                    "AslanCallerId",
+                    MODE_PRIVATE
+                );
+                prefs.edit()
+                    .putString("customers", customers.toString())
+                    .apply();
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "AslanHali",
+                    "Customer sync error",
+                    e
+                );
+            }
+        }
+
+        @JavascriptInterface
+        public void setOrders(String ordersJson) {
+            try {
+                JSONArray orders = new JSONArray(ordersJson);
+                SharedPreferences prefs = getSharedPreferences(
+                    "AslanCallerId",
+                    MODE_PRIVATE
+                );
+                prefs.edit()
+                    .putString("orders", orders.toString())
+                    .apply();
+            } catch (Exception e) {
+                android.util.Log.e("AslanHali", "Order sync error", e);
+            }
+        }
 
         @JavascriptInterface
         public String getStatus() {

@@ -3,8 +3,8 @@ package com.aslanhali.app;
 import android.telecom.Call;
 import android.content.SharedPreferences;
 import android.content.Context;
-import android.net.Uri;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -15,594 +15,183 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
-
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-
 import androidx.core.app.NotificationCompat;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class CallScreeningService extends android.telecom.CallScreeningService {
-
     private static final String CHANNEL_ID = "aslan_incoming_calls";
-
     private WindowManager windowManager;
-    private View callerCard;
+    private View callerView;
     private WindowManager.LayoutParams cardParams;
+    private float downX, downY;
+    private int startX, startY;
 
-    private int startX;
-    private int startY;
-    private float touchX;
-    private float touchY;
-
-    private int dp(float value) {
-        return (int) (value * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    public void onScreenCall(Call.Details details) {
-
+    @Override public void onScreenCall(Call.Details details) {
         String phone = "";
-
         try {
             Uri handle = details.getHandle();
-
-            if (handle != null) {
-                phone = handle.getSchemeSpecificPart();
-            }
-
+            if (handle != null) phone = handle.getSchemeSpecificPart();
             saveCallHistory(phone);
-
-            JSONObject customer = findCustomer(phone);
-
-            if (Build.VERSION.SDK_INT >= 23 &&
-                Settings.canDrawOverlays(this)) {
-
-                showCallerCard(phone, customer);
-
-            } else {
-                showCallerNotification(phone, customer);
-            }
-
+            if (Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) showCallerCard(phone);
+            else showCallerNotification(phone);
         } catch (Exception e) {
-            android.util.Log.e(
-                "AslanHali",
-                "Incoming call error",
-                e
-            );
+            android.util.Log.e("AslanHali", "Incoming call handling error", e);
+            showCallerNotification(phone);
         }
-
         CallResponse response = new CallResponse.Builder()
-            .setDisallowCall(false)
-            .setRejectCall(false)
-            .setSkipCallLog(false)
-            .setSkipNotification(false)
-            .build();
-
+            .setDisallowCall(false).setRejectCall(false)
+            .setSkipCallLog(false).setSkipNotification(false).build();
         respondToCall(details, response);
     }
 
     private void saveCallHistory(String phone) {
-
         try {
-            SharedPreferences prefs = getSharedPreferences(
-                "AslanCallHistory",
-                Context.MODE_PRIVATE
-            );
-
-            JSONArray calls = new JSONArray(
-                prefs.getString("calls", "[]")
-            );
-
-            JSONObject call = new JSONObject();
-
-            call.put("phone", phone);
-            call.put("direction", "incoming");
-            call.put("time", System.currentTimeMillis());
-
-            calls.put(call);
-
+            SharedPreferences p = getSharedPreferences("AslanCallHistory", MODE_PRIVATE);
+            JSONArray a = new JSONArray(p.getString("calls", "[]"));
+            JSONObject row = new JSONObject(); row.put("phone", phone); row.put("direction", "incoming"); row.put("time", System.currentTimeMillis()); a.put(row);
             JSONArray recent = new JSONArray();
-
-            int start = Math.max(0, calls.length() - 200);
-
-            for (int i = start; i < calls.length(); i++) {
-                recent.put(calls.get(i));
-            }
-
-            prefs.edit()
-                .putString("calls", recent.toString())
-                .apply();
-
-        } catch (Exception e) {
-            android.util.Log.e(
-                "AslanHali",
-                "Call history error",
-                e
-            );
-        }
+            for (int i=Math.max(0,a.length()-200); i<a.length(); i++) recent.put(a.get(i));
+            p.edit().putString("calls", recent.toString()).apply();
+        } catch (Exception e) { android.util.Log.e("AslanHali", "Call history save error", e); }
     }
 
-    private JSONObject findCustomer(String incomingPhone) {
-
+    private JSONObject findCustomer(String phone) {
         try {
-            SharedPreferences prefs = getSharedPreferences(
-                "AslanCallerId",
-                Context.MODE_PRIVATE
-            );
-
-            JSONArray customers = new JSONArray(
-                prefs.getString("customers", "[]")
-            );
-
-            String incomingKey = phoneKey(incomingPhone);
-
-            if (incomingKey.isEmpty()) {
-                return null;
-            }
-
-            for (int i = 0; i < customers.length(); i++) {
-
-                JSONObject customer = customers.optJSONObject(i);
-
-                if (customer == null) {
-                    continue;
-                }
-
-                String savedKey = phoneKey(
-                    customer.optString("phone", "")
-                );
-
-                if (!savedKey.isEmpty() &&
-                    savedKey.equals(incomingKey)) {
-
-                    return customer;
-                }
-            }
-
-        } catch (Exception e) {
-            android.util.Log.e(
-                "AslanHali",
-                "Customer lookup error",
-                e
-            );
-        }
-
+            JSONArray a = new JSONArray(getSharedPreferences("AslanCallerId", MODE_PRIVATE).getString("customers", "[]"));
+            String key = phoneKey(phone);
+            for (int i=0;i<a.length();i++) { JSONObject c=a.optJSONObject(i); if(c!=null && key.equals(phoneKey(c.optString("phone")))) return c; }
+        } catch(Exception e) { android.util.Log.e("AslanHali", "Customer lookup error", e); }
         return null;
     }
+    private String phoneKey(String s) { if(s==null)return ""; String d=s.replaceAll("[^0-9]",""); return d.length()>10?d.substring(d.length()-10):d; }
 
-    private String phoneKey(String value) {
-
-        if (value == null) {
-            return "";
-        }
-
-        String digits = value.replaceAll("[^0-9]", "");
-
-        if (digits.length() > 10) {
-            digits = digits.substring(digits.length() - 10);
-        }
-
-        return digits;
-    }
-
-    private GradientDrawable background(
-        int color,
-        int radius,
-        int strokeColor
-    ) {
-
-        GradientDrawable drawable = new GradientDrawable();
-
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-
-        if (strokeColor != 0) {
-            drawable.setStroke(dp(2), strokeColor);
-        }
-
-        return drawable;
-    }
-
-    private TextView makeText(
-        String value,
-        int size,
-        int color,
-        boolean bold
-    ) {
-
-        TextView text = new TextView(this);
-
-        text.setText(value);
-        text.setTextSize(size);
-        text.setTextColor(color);
-        text.setGravity(Gravity.CENTER_VERTICAL);
-
-        if (bold) {
-            text.setTypeface(null, Typeface.BOLD);
-        }
-
-        return text;
-    }
-
-    private void showCallerCard(
-        String phone,
-        JSONObject customer
-    ) {
-
+    private JSONObject latestOpenOrder(JSONObject customer) {
         try {
-
-            if (windowManager == null) {
-                windowManager = (WindowManager)
-                    getSystemService(WINDOW_SERVICE);
+            JSONArray a = new JSONArray(getSharedPreferences("AslanCallerId", MODE_PRIVATE).getString("orders", "[]"));
+            JSONObject best=null; int bestNo=-1;
+            String cid=customer.optString("id", "");
+            for(int i=0;i<a.length();i++) {
+                JSONObject o=a.optJSONObject(i); if(o==null)continue;
+                String status=o.optString("status", "");
+                if(!(status.equals("yikamada")||status.equals("dagitim")||status.equals("hazir")||status.equals("beklemede")))continue;
+                if(!cid.isEmpty() && !cid.equals(o.optString("cid", "")))continue;
+                int no=o.optInt("no",0); if(best==null||no>bestNo){best=o;bestNo=no;}
             }
-
-            if (callerCard != null) {
-                try {
-                    windowManager.removeView(callerCard);
-                } catch (Exception ignored) {
-                }
-                callerCard = null;
+            return best;
+        } catch(Exception e) { android.util.Log.e("AslanHali", "Order lookup error", e); return null; }
+    }
+    private double orderTotal(JSONObject o) {
+        double total=0;
+        JSONArray items=o.optJSONArray("items"); if(items==null)return 0;
+        for(int i=0;i<items.length();i++) { JSONObject it=items.optJSONObject(i); if(it==null)continue; double price=it.optDouble("price",0); total+=price*(it.optString("unit").equals("m2")?it.optDouble("area",0):it.optDouble("count",1)); }
+        JSONArray opts=o.optJSONArray("opts");
+        // Add-on and discount calculation is intentionally not guessed; the displayed order total uses item totals.
+        return total;
+    }
+    private double customerDebt(JSONObject customer) {
+        double debt=0;
+        try {
+            JSONArray a=new JSONArray(getSharedPreferences("AslanCallerId",MODE_PRIVATE).getString("orders","[]"));
+            String cid=customer.optString("id", "");
+            for(int i=0;i<a.length();i++) { JSONObject o=a.optJSONObject(i); if(o==null)continue;
+                if(!cid.isEmpty()&&!cid.equals(o.optString("cid","")))continue;
+                if(!o.optString("status").equals("borc"))continue;
+                double total=orderTotal(o); JSONArray pays=o.optJSONArray("payments");
+                if(pays!=null)for(int j=0;j<pays.length();j++) total-=pays.optJSONObject(j)==null?0:pays.optJSONObject(j).optDouble("amt",0);
+                debt+=Math.max(0,total);
             }
+        } catch(Exception e) { android.util.Log.e("AslanHali", "Debt calculation error", e); }
+        return debt;
+    }
+    private String money(double n) { return String.format(java.util.Locale.forLanguageTag("tr-TR"), "%,.0f TL", n); }
+    private int dp(float n) { return (int)(n*getResources().getDisplayMetrics().density+0.5f); }
+    private GradientDrawable shape(int color) { GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(16)); d.setStroke(dp(1),0xFF4B9BE8); return d; }
+    private TextView text(String s,int size,boolean bold) { TextView t=new TextView(this); t.setText(s); t.setTextColor(Color.WHITE); t.setTextSize(size); if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); t.setPadding(dp(5),dp(4),dp(5),dp(4)); return t; }
 
-            boolean registered = customer != null;
-
-            String name = registered
-                ? customer.optString("name", "Kayıtlı Müşteri")
-                : "YENİ MÜŞTERİ";
-
-            String customerPhone = registered
-                ? customer.optString("phone", phone)
-                : phone;
-
-            String address = registered
-                ? customer.optString("addr", "")
-                : "Bu numara sistemde kayıtlı değil.";
-
-            String note = registered
-                ? customer.optString("note", "")
-                : "";
-
-            LinearLayout main = new LinearLayout(this);
-
-            main.setOrientation(LinearLayout.VERTICAL);
-            main.setPadding(dp(16), dp(12), dp(16), dp(14));
-
-            main.setBackground(background(
-                Color.rgb(20, 20, 20),
-                18,
-                Color.rgb(190, 150, 65)
-            ));
-
-            // Üst başlık ve kapatma düğmesi
-            LinearLayout header = new LinearLayout(this);
-
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setOrientation(LinearLayout.HORIZONTAL);
-
-            TextView logo = makeText(
-                "ASLAN HALI",
-                16,
-                Color.rgb(218, 180, 95),
-                true
-            );
-
-            header.addView(
-                logo,
-                new LinearLayout.LayoutParams(
-                    0,
-                    dp(42),
-                    1
-                )
-            );
-
-            TextView close = makeText(
-                "✕",
-                24,
-                Color.WHITE,
-                true
-            );
-
-            close.setGravity(Gravity.CENTER);
-
-            header.addView(
-                close,
-                new LinearLayout.LayoutParams(
-                    dp(44),
-                    dp(42)
-                )
-            );
-
-            close.setOnClickListener(v -> removeCallerCard());
-
-            main.addView(header);
-
-            // Müşteri adı
-            TextView title = makeText(
-                name,
-                23,
-                Color.WHITE,
-                true
-            );
-
-            title.setPadding(0, dp(10), 0, dp(8));
-
-            main.addView(title);
-
-            // Kayıt durumu
-            TextView status = makeText(
-                registered
-                    ? "KAYITLI MÜŞTERİ"
-                    : "BU NUMARA KAYITLI DEĞİL",
-                12,
-                registered
-                    ? Color.rgb(100, 210, 130)
-                    : Color.rgb(255, 190, 80),
-                true
-            );
-
-            main.addView(status);
-
-            addDivider(main);
-
-            addInfo(main, "Telefon", customerPhone);
-            addInfo(main, "Adres", address);
-
-            if (!note.trim().isEmpty()) {
-                addInfo(main, "Not", note);
-            }
-
-            // Alt bilgi: kartı sürükleme alanı
-            TextView dragInfo = makeText(
-                "↕ Kartı buradan tutup taşıyabilirsin",
-                12,
-                Color.LTGRAY,
-                false
-            );
-
-            dragInfo.setGravity(Gravity.CENTER);
-            dragInfo.setPadding(0, dp(12), 0, 0);
-
-            main.addView(dragInfo);
-
-            dragInfo.setOnTouchListener(
-                (view, event) -> {
-
-                    switch (event.getAction()) {
-
-                        case MotionEvent.ACTION_DOWN:
-
-                            startX = cardParams.x;
-                            startY = cardParams.y;
-
-                            touchX = event.getRawX();
-                            touchY = event.getRawY();
-
-                            return true;
-
-                        case MotionEvent.ACTION_MOVE:
-
-                            cardParams.x = startX +
-                                (int) (event.getRawX() - touchX);
-
-                            cardParams.y = startY +
-                                (int) (event.getRawY() - touchY);
-
-                            try {
-                                windowManager.updateViewLayout(
-                                    callerCard,
-                                    cardParams
-                                );
-                            } catch (Exception ignored) {
-                            }
-
-                            return true;
-
-                        case MotionEvent.ACTION_UP:
-
-                            saveCardPosition();
-
-                            return true;
-                    }
-
-                    return false;
-                }
-            );
-
-            SharedPreferences positionPrefs = getSharedPreferences(
-                "AslanCallerCard",
-                MODE_PRIVATE
-            );
-
-            int savedX = positionPrefs.getInt("x", 0);
-            int savedY = positionPrefs.getInt("y", dp(70));
-
-            int type;
-
-            if (Build.VERSION.SDK_INT >= 26) {
-                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+    private void showCallerCard(String phone) {
+        try {
+            if(windowManager==null)windowManager=(WindowManager)getSystemService(WINDOW_SERVICE);
+            removeCallerCard();
+            JSONObject customer=findCustomer(phone);
+            JSONObject order=customer==null?null:latestOpenOrder(customer);
+            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(12),dp(8),dp(12),dp(10)); card.setBackground(shape(0xFF0C2F55));
+            LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView brand=text("ASLAN HALI YIKAMA",17,true); brand.setTextColor(0xFFFFFFFF); header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+            TextView close=text("✕",22,true); close.setGravity(Gravity.CENTER); close.setOnClickListener(v->removeCallerCard()); header.addView(close,new LinearLayout.LayoutParams(dp(40),dp(40))); card.addView(header);
+            TextView phoneText=text(phone,15,true); phoneText.setGravity(Gravity.CENTER); card.addView(phoneText);
+            ScrollView scroll=new ScrollView(this); LinearLayout body=new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(2),dp(5),dp(2),dp(5));
+            String customerId=""; String orderId="";
+            if(customer==null) {
+                addLine(body,"YENİ MÜŞTERİ",18,true,Gravity.CENTER);
+                addLine(body,"Sipariş No: Yok",14,false,Gravity.START); addLine(body,"Adres: Kayıtlı değil.",14,false,Gravity.START);
+                addLine(body,"⚠️ Bu numara kayıtlı değil.",14,true,Gravity.CENTER);
             } else {
-                type = WindowManager.LayoutParams.TYPE_PHONE;
+                customerId=customer.optString("id","");
+                addLine(body,customer.optString("name","Kayıtlı Müşteri"),18,true,Gravity.CENTER);
+                String addr=customer.optString("addr","").trim();
+                if(order==null) {
+                    addLine(body,"Sipariş No: Açık sipariş yok",14,false,Gravity.START);
+                    addLine(body,"Adres: "+(addr.isEmpty()?"Kayıtlı değil":addr),14,false,Gravity.START);
+                    addLine(body,"Veresiye: "+money(customerDebt(customer)),14,true,Gravity.START);
+                } else {
+                    orderId=order.optString("id","");
+                    addLine(body,"Sipariş No: "+order.optString("no","-"),14,false,Gravity.START);
+                    addLine(body,"Adres: "+(addr.isEmpty()?order.optString("addr","Kayıtlı değil"):addr),14,false,Gravity.START);
+                    double total=orderTotal(order);
+                    if(total<=0) {
+                        addLine(body,"⚠️ SİPARİŞ AÇIK",15,true,Gravity.CENTER);
+                        addLine(body,"Fiyat henüz girilmedi.",14,false,Gravity.CENTER);
+                        addLine(body,"Siparişler bölümünde.",13,false,Gravity.CENTER);
+                    } else {
+                        addLine(body,order.optString("status").equals("yikamada")?"Yıkama Bölümünde.":"Siparişler bölümünde.",13,false,Gravity.CENTER);
+                        addLine(body,"SİPARİŞ BİLGİSİ",15,true,Gravity.CENTER);
+                        JSONArray items=order.optJSONArray("items"); int count=0; if(items!=null)for(int i=0;i<items.length();i++){JSONObject it=items.optJSONObject(i);if(it!=null)count+=(int)Math.max(1,it.optDouble("count",1));}
+                        addLine(body,"Halı: "+count+" adet",14,false,Gravity.START);
+                        addLine(body,"Toplam Tutar: "+money(total),14,true,Gravity.START);
+                        addLine(body,"Veresiye: "+money(Math.max(0,total-paid(order))),14,false,Gravity.START);
+                    }
+                }
             }
-
-            cardParams = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            );
-
-            cardParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-
-            cardParams.x = savedX;
-            cardParams.y = savedY;
-
-            cardParams.width =
-                getResources().getDisplayMetrics().widthPixels - dp(24);
-
-            callerCard = main;
-
-            windowManager.addView(callerCard, cardParams);
-
-        } catch (Exception e) {
-
-            android.util.Log.e(
-                "AslanHali",
-                "Caller card display error",
-                e
-            );
-
-            showCallerNotification(phone, customer);
-        }
+            scroll.addView(body); card.addView(scroll,new LinearLayout.LayoutParams(-1,dp(210)));
+            LinearLayout actions=new LinearLayout(this); actions.setGravity(Gravity.CENTER); actions.setOrientation(LinearLayout.HORIZONTAL);
+            if(customer==null) addAction(actions,"KAYIT OLUŞTUR","create_customer",phone,customerId,orderId);
+            else if(order==null) addAction(actions,"SİPARİŞ OLUŞTUR","create_order",phone,customerId,orderId);
+            else addAction(actions,"SİPARİŞİ GÖR","view_order",phone,customerId,orderId);
+            addAction(actions,"MESAJ","message",phone,customerId,orderId); card.addView(actions);
+            // Drag the card from its header; buttons and close remain tappable.
+            header.setOnTouchListener((v,e)->{
+                if(e.getAction()==MotionEvent.ACTION_DOWN){downX=e.getRawX();downY=e.getRawY();startX=cardParams.x;startY=cardParams.y;return true;}
+                if(e.getAction()==MotionEvent.ACTION_MOVE){cardParams.x=startX+(int)(e.getRawX()-downX);cardParams.y=startY+(int)(e.getRawY()-downY);try{windowManager.updateViewLayout(callerView,cardParams);}catch(Exception ignored){}return true;}
+                return e.getAction()==MotionEvent.ACTION_UP;
+            });
+            callerView=card;
+            int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+            cardParams=new WindowManager.LayoutParams(-1,WindowManager.LayoutParams.WRAP_CONTENT,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+            cardParams.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; cardParams.y=dp(70);
+            windowManager.addView(callerView,cardParams);
+        } catch(Exception e) { android.util.Log.e("AslanHali","Caller card error",e); showCallerNotification(phone); }
     }
+    private double paid(JSONObject o){double p=0;JSONArray a=o.optJSONArray("payments");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null)p+=x.optDouble("amt",0);}return p;}
+    private void addLine(LinearLayout box,String s,int size,boolean bold,int gravity){TextView t=text(s,size,bold);t.setGravity(gravity);box.addView(t,new LinearLayout.LayoutParams(-1,-2));}
+    private void addAction(LinearLayout row,String label,String action,String phone,String cid,String oid){Button b=new Button(this);b.setText(label);b.setTextSize(10);b.setTextColor(Color.WHITE);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF1D6BB3));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(5),dp(3),0);row.addView(b,lp);b.setOnClickListener(v->{if(action.equals("message")){try{String digits=phoneKey(phone);Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://wa.me/90"+digits));i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}catch(Exception e){android.util.Log.e("AslanHali","WhatsApp open error",e);}return;}Intent i=getPackageManager().getLaunchIntentForPackage(getPackageName());if(i!=null){i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);i.putExtra("aslan_action",action);i.putExtra("customer_id",cid);i.putExtra("order_id",oid);i.putExtra("caller_number",phone);startActivity(i);}});}
+    private void removeCallerCard(){try{if(callerView!=null&&windowManager!=null)windowManager.removeView(callerView);}catch(Exception ignored){}callerView=null;}
 
-    private void addDivider(LinearLayout parent) {
-
-        View line = new View(this);
-
-        line.setBackgroundColor(Color.rgb(130, 100, 45));
-
-        LinearLayout.LayoutParams params =
-            new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(1)
-            );
-
-        params.setMargins(0, dp(10), 0, dp(10));
-
-        parent.addView(line, params);
-    }
-
-    private void addInfo(
-        LinearLayout parent,
-        String label,
-        String value
-    ) {
-
-        TextView text = makeText(
-            label + ": " + value,
-            15,
-            Color.WHITE,
-            false
-        );
-
-        text.setPadding(0, dp(5), 0, dp(5));
-
-        parent.addView(text);
-    }
-
-    private void saveCardPosition() {
-
-        if (cardParams == null) {
-            return;
-        }
-
-        getSharedPreferences(
-            "AslanCallerCard",
-            Context.MODE_PRIVATE
-        ).edit()
-            .putInt("x", cardParams.x)
-            .putInt("y", cardParams.y)
-            .apply();
-    }
-
-    private void removeCallerCard() {
-
-        try {
-
-            if (callerCard != null && windowManager != null) {
-
-                windowManager.removeView(callerCard);
-
-                callerCard = null;
-            }
-
-        } catch (Exception e) {
-
-            android.util.Log.e(
-                "AslanHali",
-                "Card close error",
-                e
-            );
-        }
-    }
-
-    private void showCallerNotification(
-        String phone,
-        JSONObject customer
-    ) {
-
-        if (Build.VERSION.SDK_INT >= 26) {
-
-            NotificationChannel channel =
-                new NotificationChannel(
-                    CHANNEL_ID,
-                    "Gelen Aramalar",
-                    NotificationManager.IMPORTANCE_HIGH
-                );
-
-            NotificationManager manager =
-                getSystemService(NotificationManager.class);
-
-            if (manager != null) {
-                manager.createNotificationChannel(channel);
-            }
-        }
-
-        boolean registered = customer != null;
-
-        String title = registered
-            ? customer.optString("name", "Kayıtlı Müşteri")
-            : "Yeni Müşteri";
-
-        String message = "Telefon: " + phone;
-
-        if (registered) {
-
-            String address = customer.optString("addr", "");
-            String note = customer.optString("note", "");
-
-            if (!address.isEmpty()) {
-                message += "\nAdres: " + address;
-            }
-
-            if (!note.isEmpty()) {
-                message += "\nNot: " + note;
-            }
-
-        } else {
-
-            message += "\nBu numara sistemde kayıtlı değil.";
-        }
-
-        NotificationCompat.Builder builder =
-            new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(getApplicationInfo().icon)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(
-                    new NotificationCompat.BigTextStyle()
-                        .bigText(message)
-                )
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setOngoing(true)
-                .setAutoCancel(false);
-
-        NotificationManager manager =
-            (NotificationManager) getSystemService(
-                Context.NOTIFICATION_SERVICE
-            );
-
-        if (manager != null) {
-            manager.notify(7101, builder.build());
-        }
+    private void showCallerNotification(String phone) {
+        String channel="aslan_incoming_calls";
+        if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(channel,"Gelen Aramalar",NotificationManager.IMPORTANCE_HIGH);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
+        JSONObject customer=findCustomer(phone);String title=customer==null?"Yeni Müşteri":customer.optString("name","Kayıtlı Müşteri");
+        Intent launch=getPackageManager().getLaunchIntentForPackage(getPackageName());PendingIntent pi=null;
+        if(launch!=null){launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);launch.putExtra("caller_number",phone);int f=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);pi=PendingIntent.getActivity(this,phone.hashCode(),launch,f);}
+        NotificationCompat.Builder b=new NotificationCompat.Builder(this,channel).setSmallIcon(getApplicationInfo().icon).setContentTitle(title).setContentText("Gelen arama: "+phone).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_CALL).setAutoCancel(true).setDefaults(Notification.DEFAULT_ALL);if(pi!=null)b.setContentIntent(pi);
+        NotificationManager m=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);if(m!=null)m.notify(7101,b.build());
     }
 }
