@@ -2,7 +2,6 @@ package com.aslanhali.app;
 
 import android.telecom.Call;
 import android.content.SharedPreferences;
-import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
@@ -14,7 +13,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -30,12 +28,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class CallScreeningService extends android.telecom.CallScreeningService {
-    private static final String CHANNEL_ID = "aslan_incoming_calls";
+
     private WindowManager windowManager;
     private View callerView;
     private WindowManager.LayoutParams cardParams;
-    private float downX, downY;
-    private int startX, startY;
 
     @Override
     public void onScreenCall(Call.Details details) {
@@ -47,7 +43,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 phone = handle.getSchemeSpecificPart();
             }
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Incoming number read error", e);
+            android.util.Log.e("AslanHali", "Numara okuma hatası", e);
         }
 
         try {
@@ -61,41 +57,33 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             respondToCall(details, response);
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Call response error", e);
+            android.util.Log.e("AslanHali", "Arama yanıt hatası", e);
         }
 
         final String incomingPhone = phone;
 
-        boolean queued = new Handler(Looper.getMainLooper()).post(() -> {
+        new Handler(Looper.getMainLooper()).post(() -> {
             try {
                 saveCallHistory(incomingPhone);
 
-                if (Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
+                if (Build.VERSION.SDK_INT >= 23
+                        && Settings.canDrawOverlays(this)) {
                     showCallerCard(incomingPhone);
                 } else {
                     showCallerNotification(incomingPhone);
                 }
 
             } catch (Exception e) {
-                android.util.Log.e("AslanHali", "Incoming call UI error", e);
+                android.util.Log.e("AslanHali", "Ekran hatası", e);
                 showCallerNotification(incomingPhone);
             }
         });
-
-        if (!queued) {
-            try {
-                showCallerNotification(incomingPhone);
-            } catch (Exception e) {
-                android.util.Log.e("AslanHali", "Incoming call fallback error", e);
-            }
-        }
     }
 
     private void saveCallHistory(String phone) {
         try {
             SharedPreferences p = getSharedPreferences(
-                    "AslanCallHistory",
-                    MODE_PRIVATE
+                    "AslanCallHistory", MODE_PRIVATE
             );
 
             JSONArray a = new JSONArray(p.getString("calls", "[]"));
@@ -109,14 +97,15 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
             JSONArray recent = new JSONArray();
 
-            for (int i = Math.max(0, a.length() - 200); i < a.length(); i++) {
+            for (int i = Math.max(0, a.length() - 200);
+                 i < a.length(); i++) {
                 recent.put(a.get(i));
             }
 
             p.edit().putString("calls", recent.toString()).apply();
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Call history save error", e);
+            android.util.Log.e("AslanHali", "Geçmiş kayıt hatası", e);
         }
     }
 
@@ -132,13 +121,14 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject c = a.optJSONObject(i);
 
-                if (c != null && key.equals(phoneKey(c.optString("phone")))) {
+                if (c != null &&
+                        key.equals(phoneKey(c.optString("phone")))) {
                     return c;
                 }
             }
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Customer lookup error", e);
+            android.util.Log.e("AslanHali", "Müşteri arama hatası", e);
         }
 
         return null;
@@ -149,7 +139,9 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
         String d = s.replaceAll("[^0-9]", "");
 
-        return d.length() > 10 ? d.substring(d.length() - 10) : d;
+        return d.length() > 10
+                ? d.substring(d.length() - 10)
+                : d;
     }
 
     private JSONObject latestOpenOrder(JSONObject customer) {
@@ -179,7 +171,8 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                     continue;
                 }
 
-                if (!cid.isEmpty() && !cid.equals(o.optString("cid", ""))) {
+                if (!cid.isEmpty()
+                        && !cid.equals(o.optString("cid", ""))) {
                     continue;
                 }
 
@@ -194,7 +187,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             return best;
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Order lookup error", e);
+            android.util.Log.e("AslanHali", "Sipariş arama hatası", e);
             return null;
         }
     }
@@ -224,8 +217,6 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             );
         }
 
-        JSONArray opts = o.optJSONArray("opts");
-
         return total;
     }
 
@@ -245,7 +236,8 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 if (o == null) continue;
 
-                if (!cid.isEmpty() && !cid.equals(o.optString("cid", ""))) {
+                if (!cid.isEmpty()
+                        && !cid.equals(o.optString("cid", ""))) {
                     continue;
                 }
 
@@ -259,9 +251,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 if (pays != null) {
                     for (int j = 0; j < pays.length(); j++) {
-                        total -= pays.optJSONObject(j) == null
-                                ? 0
-                                : pays.optJSONObject(j).optDouble("amt", 0);
+                        JSONObject payment = pays.optJSONObject(j);
+
+                        if (payment != null) {
+                            total -= payment.optDouble("amt", 0);
+                        }
                     }
                 }
 
@@ -269,7 +263,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             }
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Debt calculation error", e);
+            android.util.Log.e("AslanHali", "Borç hesaplama hatası", e);
         }
 
         return debt;
@@ -289,11 +283,31 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         );
     }
 
+    private GradientDrawable roundRect(
+            int color,
+            int radius,
+            int strokeColor,
+            int strokeWidth
+    ) {
+        GradientDrawable d = new GradientDrawable();
+
+        d.setColor(color);
+        d.setCornerRadius(radius);
+
+        if (strokeWidth > 0) {
+            d.setStroke(strokeWidth, strokeColor);
+        }
+
+        return d;
+    }
+
     private GradientDrawable shape(int color) {
         GradientDrawable d = new GradientDrawable();
+
         d.setColor(color);
         d.setCornerRadius(dp(16));
         d.setStroke(dp(1), 0xFF4B9BE8);
+
         return d;
     }
 
@@ -316,56 +330,73 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     private void showCallerCard(String phone) {
         try {
             if (windowManager == null) {
-                windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+                windowManager = (WindowManager)
+                        getSystemService(WINDOW_SERVICE);
             }
 
             removeCallerCard();
 
             JSONObject customer = findCustomer(phone);
-            JSONObject order = customer == null ? null : latestOpenOrder(customer);
+            JSONObject order = customer == null
+                    ? null
+                    : latestOpenOrder(customer);
 
-            // YENİ MÜŞTERİ EKRANI
+            // YENİ MÜŞTERİ KARTI
             if (customer == null) {
 
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
+
                 card.setBackground(
-                        roundRect(0xFFFFFFFF, dp(24), 0xFF6EA9E8, dp(2))
+                        roundRect(
+                                0xFFFFFFFF,
+                                dp(18),
+                                0xFF6EA9E8,
+                                dp(1)
+                        )
                 );
+
                 card.setClipToOutline(true);
 
-                // ÜST LOGO VE BAŞLIK
+                // ÜST BAŞLIK
                 LinearLayout brandBand = new LinearLayout(this);
+
                 brandBand.setGravity(Gravity.CENTER_VERTICAL);
-                brandBand.setPadding(dp(14), dp(10), dp(8), dp(10));
+                brandBand.setPadding(
+                        dp(8), dp(4), dp(5), dp(4)
+                );
                 brandBand.setBackgroundColor(0xFF15549A);
 
                 TextView lion = new TextView(this);
                 lion.setText("♛\n♌");
                 lion.setGravity(Gravity.CENTER);
                 lion.setTextColor(Color.WHITE);
-                lion.setTextSize(22);
+                lion.setTextSize(16);
                 lion.setTypeface(Typeface.DEFAULT_BOLD);
 
                 brandBand.addView(
                         lion,
-                        new LinearLayout.LayoutParams(dp(58), dp(66))
+                        new LinearLayout.LayoutParams(
+                                dp(38), dp(42)
+                        )
                 );
 
                 View divider = new View(this);
                 divider.setBackgroundColor(Color.WHITE);
 
                 LinearLayout.LayoutParams divLp =
-                        new LinearLayout.LayoutParams(dp(2), dp(58));
+                        new LinearLayout.LayoutParams(
+                                dp(1), dp(36)
+                        );
 
-                divLp.setMargins(dp(8), 0, dp(12), 0);
+                divLp.setMargins(dp(5), 0, dp(8), 0);
 
                 brandBand.addView(divider, divLp);
 
                 TextView brand = new TextView(this);
                 brand.setText("ASLAN HALI YIKAMA");
                 brand.setTextColor(Color.WHITE);
-                brand.setTextSize(21);
+                brand.setTextSize(16);
                 brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 brand.setSingleLine(true);
                 brand.setGravity(Gravity.CENTER_VERTICAL);
@@ -378,27 +409,32 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 TextView close = new TextView(this);
                 close.setText("✕");
                 close.setTextColor(Color.WHITE);
-                close.setTextSize(22);
+                close.setTextSize(18);
                 close.setGravity(Gravity.CENTER);
                 close.setOnClickListener(v -> removeCallerCard());
 
                 brandBand.addView(
                         close,
-                        new LinearLayout.LayoutParams(dp(34), dp(42))
+                        new LinearLayout.LayoutParams(
+                                dp(28), dp(32)
+                        )
                 );
 
                 card.addView(brandBand);
 
                 // TELEFON BANDI
                 LinearLayout phoneBand = new LinearLayout(this);
+
                 phoneBand.setGravity(Gravity.CENTER);
-                phoneBand.setPadding(dp(8), dp(8), dp(8), dp(8));
+                phoneBand.setPadding(
+                        dp(6), dp(3), dp(6), dp(3)
+                );
                 phoneBand.setBackgroundColor(0xFFE5F0FF);
 
                 TextView phoneIcon = new TextView(this);
                 phoneIcon.setText("☎");
                 phoneIcon.setTextColor(0xFF15549A);
-                phoneIcon.setTextSize(31);
+                phoneIcon.setTextSize(22);
                 phoneIcon.setPadding(0, 0, dp(12), 0);
 
                 phoneBand.addView(phoneIcon);
@@ -406,33 +442,46 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 TextView phoneText = new TextView(this);
                 phoneText.setText(phone);
                 phoneText.setTextColor(0xFF123D78);
-                phoneText.setTextSize(25);
+                phoneText.setTextSize(18);
                 phoneText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 phoneText.setGravity(Gravity.CENTER);
 
                 phoneBand.addView(phoneText);
                 card.addView(phoneBand);
 
-                // İÇERİK
+                // MÜŞTERİ BİLGİLERİ
                 LinearLayout content = new LinearLayout(this);
+
                 content.setOrientation(LinearLayout.VERTICAL);
-                content.setPadding(dp(18), dp(12), dp(18), dp(12));
+                content.setPadding(
+                        dp(10), dp(5), dp(10), dp(5)
+                );
 
                 TextView badge = new TextView(this);
                 badge.setText("YENİ MÜŞTERİ");
                 badge.setTextColor(0xFF092D70);
-                badge.setTextSize(23);
+                badge.setTextSize(16);
                 badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 badge.setGravity(Gravity.CENTER);
-                badge.setPadding(dp(12), dp(7), dp(12), dp(7));
+                badge.setPadding(
+                        dp(8), dp(4), dp(8), dp(4)
+                );
+
                 badge.setBackground(
-                        roundRect(0xFFD8E9FF, dp(24), 0x00FFFFFF, 0)
+                        roundRect(
+                                0xFFD8E9FF,
+                                dp(24),
+                                0x00FFFFFF,
+                                0
+                        )
                 );
 
                 LinearLayout.LayoutParams badgeLp =
                         new LinearLayout.LayoutParams(-1, -2);
 
-                badgeLp.setMargins(dp(30), 0, dp(30), dp(8));
+                badgeLp.setMargins(
+                        dp(18), 0, dp(18), dp(3)
+                );
 
                 content.addView(badge, badgeLp);
 
@@ -442,42 +491,70 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 LinearLayout.LayoutParams lineLp =
                         new LinearLayout.LayoutParams(-1, dp(2));
 
-                lineLp.setMargins(0, 0, 0, dp(10));
+                lineLp.setMargins(0, 0, 0, dp(3));
 
                 content.addView(line, lineLp);
 
-                addStyledInfo(content, "▤", "Sipariş No: Yok");
-                addStyledInfo(content, "●", "Adres: Kayıtlı değil.");
+                addStyledInfo(
+                        content,
+                        "▤",
+                        "Sipariş No: Yok"
+                );
+
+                addStyledInfo(
+                        content,
+                        "●",
+                        "Adres: Kayıtlı değil."
+                );
 
                 // UYARI BANDI
                 LinearLayout alert = new LinearLayout(this);
+
                 alert.setGravity(Gravity.CENTER_VERTICAL);
-                alert.setPadding(dp(10), dp(10), dp(10), dp(10));
+                alert.setPadding(
+                        dp(6), dp(5), dp(6), dp(5)
+                );
+
                 alert.setBackground(
-                        roundRect(0xFFE4F0FF, dp(18), 0x00FFFFFF, 0)
+                        roundRect(
+                                0xFFE4F0FF,
+                                dp(18),
+                                0x00FFFFFF,
+                                0
+                        )
                 );
 
                 TextView alertIcon = new TextView(this);
+
                 alertIcon.setText("!");
                 alertIcon.setTextColor(Color.WHITE);
-                alertIcon.setTextSize(25);
+                alertIcon.setTextSize(18);
                 alertIcon.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 alertIcon.setGravity(Gravity.CENTER);
+
                 alertIcon.setBackground(
-                        roundRect(0xFF15549A, dp(40), 0x00FFFFFF, 0)
+                        roundRect(
+                                0xFF15549A,
+                                dp(40),
+                                0x00FFFFFF,
+                                0
+                        )
                 );
 
                 alert.addView(
                         alertIcon,
-                        new LinearLayout.LayoutParams(dp(48), dp(48))
+                        new LinearLayout.LayoutParams(
+                                dp(30), dp(30)
+                        )
                 );
 
                 TextView alertText = new TextView(this);
+
                 alertText.setText("Bu numara kayıtlı değil.");
                 alertText.setTextColor(0xFF092D70);
-                alertText.setTextSize(17);
+                alertText.setTextSize(13);
                 alertText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                alertText.setPadding(dp(12), 0, 0, 0);
+                alertText.setPadding(dp(8), 0, 0, 0);
 
                 alert.addView(
                         alertText,
@@ -487,19 +564,25 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 LinearLayout.LayoutParams alertLp =
                         new LinearLayout.LayoutParams(-1, -2);
 
-                alertLp.setMargins(0, dp(12), 0, dp(12));
+                alertLp.setMargins(
+                        0, dp(5), 0, dp(5)
+                );
 
                 content.addView(alert, alertLp);
+
                 card.addView(content);
 
                 // ALT BUTONLAR
                 LinearLayout actions = new LinearLayout(this);
+
                 actions.setGravity(Gravity.CENTER);
-                actions.setPadding(dp(10), dp(2), dp(10), dp(12));
+                actions.setPadding(
+                        dp(6), dp(1), dp(6), dp(6)
+                );
 
                 addStyledAction(
                         actions,
-                        "＋  KAYIT OLUŞTUR",
+                        "＋ KAYIT OLUŞTUR",
                         "create_customer",
                         phone,
                         "",
@@ -509,7 +592,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 addStyledAction(
                         actions,
-                        "●  MESAJ",
+                        "● MESAJ",
                         "message",
                         phone,
                         "",
@@ -525,8 +608,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                         ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                         : WindowManager.LayoutParams.TYPE_PHONE;
 
+                int screenWidth =
+                        getResources().getDisplayMetrics().widthPixels;
+
                 cardParams = new WindowManager.LayoutParams(
-                        -1,
+                        screenWidth - dp(28),
                         WindowManager.LayoutParams.WRAP_CONTENT,
                         type,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -534,24 +620,31 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                         PixelFormat.TRANSLUCENT
                 );
 
-                cardParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                cardParams.y = dp(70);
+                cardParams.gravity =
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+
+                cardParams.y = dp(55);
 
                 windowManager.addView(callerView, cardParams);
 
                 return;
             }
 
-            // KAYITLI MÜŞTERİ EKRANI
+            // KAYITLI MÜŞTERİ KARTI
             LinearLayout card = new LinearLayout(this);
+
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(12), dp(8), dp(12), dp(10));
+            card.setPadding(
+                    dp(12), dp(8), dp(12), dp(10)
+            );
             card.setBackground(shape(0xFF0C2F55));
 
             LinearLayout header = new LinearLayout(this);
             header.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView brand = text("ASLAN HALI YIKAMA", 17, true);
+            TextView brand = text(
+                    "ASLAN HALI YIKAMA", 17, true
+            );
 
             header.addView(
                     brand,
@@ -605,7 +698,8 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 addLine(
                         body,
-                        "Adres: " + (addr.isEmpty() ? "Kayıtlı değil" : addr),
+                        "Adres: " +
+                                (addr.isEmpty() ? "Kayıtlı değil" : addr),
                         14,
                         false,
                         Gravity.START
@@ -633,11 +727,10 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 addLine(
                         body,
-                        "Adres: " + (
-                                addr.isEmpty()
+                        "Adres: " +
+                                (addr.isEmpty()
                                         ? order.optString("addr", "Kayıtlı değil")
-                                        : addr
-                        ),
+                                        : addr),
                         14,
                         false,
                         Gravity.START
@@ -645,11 +738,12 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 double total = orderTotal(order);
 
-                if (order.optString("status", "").equals("taslak") || total <= 0) {
+                if (order.optString("status", "").equals("taslak")
+                        || total <= 0) {
 
                     addLine(
                             body,
-                            "⚠️ SİPARİŞ AÇIK",
+                            "SİPARİŞ AÇIK",
                             15,
                             true,
                             Gravity.CENTER
@@ -717,14 +811,13 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                     addLine(
                             body,
-                            "Veresiye: " + money(
-                                    Math.max(
+                            "Veresiye: " +
+                                    money(Math.max(
                                             0,
                                             order.has("rest")
                                                     ? order.optDouble("rest", 0)
                                                     : total - paid(order)
-                                    )
-                            ),
+                                    )),
                             14,
                             false,
                             Gravity.START
@@ -740,6 +833,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             );
 
             LinearLayout actions = new LinearLayout(this);
+
             actions.setGravity(Gravity.CENTER);
             actions.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -789,33 +883,17 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                     PixelFormat.TRANSLUCENT
             );
 
-            cardParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            cardParams.gravity =
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+
             cardParams.y = dp(70);
 
             windowManager.addView(callerView, cardParams);
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Caller card error", e);
+            android.util.Log.e("AslanHali", "Kart hatası", e);
             showCallerNotification(phone);
         }
-    }
-
-    private GradientDrawable roundRect(
-            int color,
-            int radius,
-            int strokeColor,
-            int strokeWidth
-    ) {
-        GradientDrawable d = new GradientDrawable();
-
-        d.setColor(color);
-        d.setCornerRadius(radius);
-
-        if (strokeWidth > 0) {
-            d.setStroke(strokeWidth, strokeColor);
-        }
-
-        return d;
     }
 
     private void addStyledInfo(
@@ -824,24 +902,27 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             String label
     ) {
         LinearLayout row = new LinearLayout(this);
+
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(2), dp(5), dp(2), dp(5));
+        row.setPadding(dp(2), dp(1), dp(2), dp(1));
 
         TextView i = new TextView(this);
+
         i.setText(icon);
         i.setTextColor(0xFF15549A);
-        i.setTextSize(27);
+        i.setTextSize(18);
         i.setGravity(Gravity.CENTER);
 
         row.addView(
                 i,
-                new LinearLayout.LayoutParams(dp(48), dp(48))
+                new LinearLayout.LayoutParams(dp(30), dp(30))
         );
 
         TextView t = new TextView(this);
+
         t.setText(label);
         t.setTextColor(0xFF102E68);
-        t.setTextSize(17);
+        t.setTextSize(13);
 
         row.addView(
                 t,
@@ -863,10 +944,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         Button b = new Button(this);
 
         b.setText(label);
-        b.setTextSize(13);
+        b.setTextSize(10);
         b.setTextColor(Color.WHITE);
         b.setAllCaps(false);
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
         b.setBackground(
                 roundRect(color, dp(18), 0x00FFFFFF, 0)
         );
@@ -874,7 +956,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         LinearLayout.LayoutParams lp =
                 new LinearLayout.LayoutParams(
                         0,
-                        dp(62),
+                        dp(42),
                         action.equals("message") ? 1 : 1.35f
                 );
 
@@ -897,7 +979,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 } catch (Exception e) {
                     android.util.Log.e(
                             "AslanHali",
-                            "WhatsApp open error",
+                            "WhatsApp açma hatası",
                             e
                     );
                 }
@@ -1001,7 +1083,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 } catch (Exception e) {
                     android.util.Log.e(
                             "AslanHali",
-                            "WhatsApp open error",
+                            "WhatsApp açma hatası",
                             e
                     );
                 }
