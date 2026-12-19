@@ -1,11 +1,10 @@
 package com.aslanhali.app;
 
 import android.telecom.Call;
-import android.telecom.CallScreeningService;
 import android.content.SharedPreferences;
 import android.content.Context;
-import android.content.Intent;
 import android.net.Uri;
+import android.content.Intent;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -13,35 +12,29 @@ import android.app.PendingIntent;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
-import androidx.core.app.NotificationManagerCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public class CallScreeningService extends CallScreeningService {
+public class CallScreeningService extends android.telecom.CallScreeningService {
 
-    private static final String CHANNEL_ID = "aslan_incoming_calls_v2";
-    private static final int NOTIFICATION_ID = 7101;
+    private static final String CHANNEL_ID = "aslan_incoming_calls";
 
     @Override
     public void onScreenCall(Call.Details details) {
-
         String phone = "";
 
         try {
             Uri handle = details.getHandle();
-
             if (handle != null) {
                 phone = handle.getSchemeSpecificPart();
             }
 
-            if (phone != null && !phone.trim().isEmpty()) {
-                saveCallHistory(phone);
-                showCallerNotification(phone);
-            }
+            saveCallHistory(phone);
+            showCallerNotification(phone);
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Arama hatası", e);
+            android.util.Log.e("AslanHali", "Incoming call handling error", e);
         }
 
         CallResponse response = new CallResponse.Builder()
@@ -54,138 +47,113 @@ public class CallScreeningService extends CallScreeningService {
         respondToCall(details, response);
     }
 
-    private void showCallerNotification(String phone) {
+    private void saveCallHistory(String phone) {
+        try {
+            SharedPreferences prefs = getSharedPreferences(
+                "AslanCallHistory",
+                Context.MODE_PRIVATE
+            );
 
+            JSONArray calls = new JSONArray(prefs.getString("calls", "[]"));
+
+            JSONObject call = new JSONObject();
+            call.put("phone", phone);
+            call.put("direction", "incoming");
+            call.put("time", System.currentTimeMillis());
+            calls.put(call);
+
+            JSONArray recent = new JSONArray();
+            int start = Math.max(0, calls.length() - 200);
+
+            for (int i = start; i < calls.length(); i++) {
+                recent.put(calls.get(i));
+            }
+
+            prefs.edit().putString("calls", recent.toString()).apply();
+
+        } catch (Exception e) {
+            android.util.Log.e("AslanHali", "Call history save error", e);
+        }
+    }
+
+    private void showCallerNotification(String phone) {
         createNotificationChannel();
 
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-            android.util.Log.e("AslanHali", "Bildirim izni kapalı");
-            return;
-        }
-
         JSONObject customer = findCustomer(phone);
-
         boolean registered = customer != null;
-
-        String name = registered
-            ? customer.optString("name", "Kayıtlı Müşteri")
-            : "YENİ MÜŞTERİ";
-
-        String address = registered
-            ? customer.optString("addr", "Adres kayıtlı değil")
-            : "Kayıtlı değil.";
-
-        String orderNo = registered
-            ? customer.optString("orderNo", "")
-            : "";
-
-        String orderStatus = registered
-            ? customer.optString("orderStatus", "")
-            : "";
-
-        String orderRest = registered
-            ? customer.optString("orderRest", "0")
-            : "0";
 
         String title;
         String message;
 
-        if (!registered) {
+        if (registered) {
+            title = customer.optString("name", "Kayıtlı Müşteri");
 
-            title = "ASLAN HALI YIKAMA";
-            message =
-                "📞 " + phone +
-                "\n\nYENİ MÜŞTERİ" +
-                "\nSipariş No: Yok" +
-                "\nAdres: Kayıtlı değil." +
-                "\n\nBu numara kayıtlı değil.";
+            String customerPhone = customer.optString("phone", phone);
+            String address = customer.optString("addr", "");
+            String note = customer.optString("note", "");
 
-        } else if (orderNo.isEmpty()) {
+            StringBuilder details = new StringBuilder();
+            details.append("Telefon: ").append(customerPhone);
 
-            title = "ASLAN HALI YIKAMA";
-            message =
-                "📞 " + phone +
-                "\n\n" + name +
-                "\nSipariş No: Açık sipariş yok" +
-                "\nAdres: " + address +
-                "\nVeresiye: " + orderRest + " TL";
+            if (!address.trim().isEmpty()) {
+                details.append("\nAdres: ").append(address.trim());
+            }
 
-        } else if ("yikamada".equals(orderStatus)) {
+            if (!note.trim().isEmpty()) {
+                details.append("\nNot: ").append(note.trim());
+            }
 
-            title = "ASLAN HALI YIKAMA";
-            message =
-                "📞 " + phone +
-                "\n\n" + name +
-                "\nSipariş No: " + orderNo +
-                "\nAdres: " + address +
-                "\n\n✓ Yıkama bölümünde";
+            message = details.toString();
 
         } else {
-
-            title = "ASLAN HALI YIKAMA";
-            message =
-                "📞 " + phone +
-                "\n\n" + name +
-                "\nSipariş No: " + orderNo +
-                "\nAdres: " + address +
-                "\nSipariş durumu: " + orderStatus;
+            title = "Yeni Müşteri";
+            message = "Bu numara sistemde kayıtlı değil.\nTelefon: " + phone;
         }
 
-        Intent launchIntent =
-            getPackageManager().getLaunchIntentForPackage(getPackageName());
+        Intent launchIntent = getPackageManager()
+            .getLaunchIntentForPackage(getPackageName());
 
         PendingIntent contentIntent = null;
 
         if (launchIntent != null) {
-
             launchIntent.addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK |
-                Intent.FLAG_ACTIVITY_CLEAR_TOP |
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
             );
 
             launchIntent.putExtra("caller_number", phone);
             launchIntent.putExtra("caller_registered", registered);
 
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
 
             if (Build.VERSION.SDK_INT >= 23) {
-                flags |= PendingIntent.FLAG_IMMUTABLE;
+                pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
             }
 
             contentIntent = PendingIntent.getActivity(
                 this,
-                NOTIFICATION_ID,
+                phone.hashCode(),
                 launchIntent,
-                flags
+                pendingFlags
             );
         }
 
         NotificationCompat.Builder builder =
             new NotificationCompat.Builder(this, CHANNEL_ID)
-
-            .setSmallIcon(getApplicationInfo().icon)
-
-            .setContentTitle(title)
-            .setContentText(name)
-
-            .setStyle(
-                new NotificationCompat.BigTextStyle()
-                    .setBigContentTitle(title)
-                    .bigText(message)
-            )
-
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
-
-            .setDefaults(Notification.DEFAULT_ALL)
-
-            .setTimeoutAfter(15000);
+                .setSmallIcon(getApplicationInfo().icon)
+                .setContentTitle(title)
+                .setContentText(
+                    registered
+                        ? "Kayıtlı Aslan Halı müşterisi arıyor"
+                        : "Kayıtlı olmayan numara arıyor: " + phone
+                )
+                .setStyle(
+                    new NotificationCompat.BigTextStyle().bigText(message)
+                )
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setDefaults(Notification.DEFAULT_ALL);
 
         if (contentIntent != null) {
             builder.setContentIntent(contentIntent);
@@ -197,12 +165,11 @@ public class CallScreeningService extends CallScreeningService {
             );
 
         if (manager != null) {
-            manager.notify(NOTIFICATION_ID, builder.build());
+            manager.notify(7101, builder.build());
         }
     }
 
     private JSONObject findCustomer(String incomingPhone) {
-
         try {
             SharedPreferences prefs = getSharedPreferences(
                 "AslanCallerId",
@@ -215,32 +182,37 @@ public class CallScreeningService extends CallScreeningService {
 
             String incomingKey = phoneKey(incomingPhone);
 
-            for (int i = 0; i < customers.length(); i++) {
+            if (incomingKey.isEmpty()) {
+                return null;
+            }
 
+            for (int i = 0; i < customers.length(); i++) {
                 JSONObject customer = customers.optJSONObject(i);
 
-                if (customer == null) continue;
+                if (customer == null) {
+                    continue;
+                }
 
                 String savedKey = phoneKey(
                     customer.optString("phone", "")
                 );
 
-                if (!savedKey.isEmpty() &&
-                    savedKey.equals(incomingKey)) {
+                if (!savedKey.isEmpty() && savedKey.equals(incomingKey)) {
                     return customer;
                 }
             }
 
         } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Müşteri arama hatası", e);
+            android.util.Log.e("AslanHali", "Customer lookup error", e);
         }
 
         return null;
     }
 
     private String phoneKey(String value) {
-
-        if (value == null) return "";
+        if (value == null) {
+            return "";
+        }
 
         String digits = value.replaceAll("[^0-9]", "");
 
@@ -251,61 +223,16 @@ public class CallScreeningService extends CallScreeningService {
         return digits;
     }
 
-    private void saveCallHistory(String phone) {
-
-        try {
-            SharedPreferences prefs = getSharedPreferences(
-                "AslanCallHistory",
-                Context.MODE_PRIVATE
-            );
-
-            JSONArray calls = new JSONArray(
-                prefs.getString("calls", "[]")
-            );
-
-            JSONObject call = new JSONObject();
-
-            call.put("phone", phone);
-            call.put("direction", "incoming");
-            call.put("time", System.currentTimeMillis());
-
-            calls.put(call);
-
-            JSONArray recent = new JSONArray();
-
-            int start = Math.max(0, calls.length() - 200);
-
-            for (int i = start; i < calls.length(); i++) {
-                recent.put(calls.get(i));
-            }
-
-            prefs.edit()
-                .putString("calls", recent.toString())
-                .apply();
-
-        } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Arama geçmişi hatası", e);
-        }
-    }
-
     private void createNotificationChannel() {
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-
-            NotificationChannel channel =
-                new NotificationChannel(
-                    CHANNEL_ID,
-                    "Aslan Halı Gelen Aramalar",
-                    NotificationManager.IMPORTANCE_HIGH
-                );
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "Gelen Aramalar",
+                NotificationManager.IMPORTANCE_HIGH
+            );
 
             channel.setDescription(
-                "Gelen aramalarda müşteri bilgilerini ekranda gösterir."
-            );
-
-            channel.enableVibration(true);
-            channel.setLockscreenVisibility(
-                Notification.VISIBILITY_PUBLIC
+                "Aslan Halı müşteri arama bilgileri"
             );
 
             NotificationManager manager =
