@@ -36,6 +36,24 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
+    // TELEFONUN FİZİKSEL GERİ TUŞU
+    @Override
+    public void onBackPressed() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            super.onBackPressed();
+            return;
+        }
+
+        getBridge().getWebView().evaluateJavascript(
+            "(function(){return typeof window.__appBack === 'function' ? window.__appBack() : false;})()",
+            value -> {
+                if (!"true".equals(value)) {
+                    MainActivity.super.onBackPressed();
+                }
+            }
+        );
+    }
+
     private boolean hasPermission(String permission) {
         return checkSelfPermission(permission)
             == PackageManager.PERMISSION_GRANTED;
@@ -134,7 +152,7 @@ public class MainActivity extends BridgeActivity {
 
     private void openCallerIdRole() {
         if (Build.VERSION.SDK_INT < 29) {
-            showMessage("Android 10 veya Ã¼zeri gerekiyor.");
+            showMessage("Android 10 veya üzeri gerekiyor.");
             return;
         }
 
