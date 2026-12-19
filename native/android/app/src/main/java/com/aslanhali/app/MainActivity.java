@@ -1,8 +1,11 @@
 package com.aslanhali.app;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.ComponentName;
 import android.net.Uri;
 import android.provider.Settings;
@@ -16,6 +19,7 @@ import android.app.NotificationManager;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -25,35 +29,6 @@ public class MainActivity extends BridgeActivity {
     private static final int CALL_SCREENING_REQUEST = 2002;
 
     private boolean openCallerIdAfterPermission = false;
-    private boolean backCheckPending = false;
-
-    // Android geri tusunu once web uygulamasinin kendi ekran yonetimine sor.
-    // JS true dondururse uygulama icinde geri gidilir; false ise Android davranisi calisir.
-    @Override
-    public void onBackPressed() {
-        if (backCheckPending) return;
-
-        try {
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                backCheckPending = true;
-                getBridge().getWebView().evaluateJavascript(
-                    "(function(){try{return window.__appBack ? !!window.__appBack() : false;}catch(e){return false;}})()",
-                    value -> {
-                        backCheckPending = false;
-                        if (!"true".equals(value)) {
-                            MainActivity.super.onBackPressed();
-                        }
-                    }
-                );
-                return;
-            }
-        } catch (Exception e) {
-            android.util.Log.e("AslanHali", "Back navigation error", e);
-        }
-
-        backCheckPending = false;
-        super.onBackPressed();
-    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -63,6 +38,61 @@ public class MainActivity extends BridgeActivity {
             new AndroidAslanBridge(),
             "AndroidAslan"
         );
+
+        handleCallerIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCallerIntent(intent);
+    }
+
+    private void handleCallerIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra("caller_number")) return;
+
+        final String phone = intent.getStringExtra("caller_number");
+
+        if (phone == null || phone.trim().isEmpty()) return;
+
+        intent.removeExtra("caller_number");
+        intent.removeExtra("caller_registered");
+
+        final String safePhone = JSONObject.quote(phone);
+
+        Handler handler = new Handler(Looper.getMainLooper());
+        final int[] attempts = {0};
+
+        Runnable dispatch = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+
+                if (getBridge() == null ||
+                    getBridge().getWebView() == null) {
+
+                    if (++attempts[0] < 30) {
+                        handler.postDelayed(this, 300);
+                    }
+                    return;
+                }
+
+                getBridge().getWebView().evaluateJavascript(
+                    "(function(){if(!window.__aslanCallerReady)return false;" +
+                    "window.dispatchEvent(new CustomEvent('aslanIncomingCaller'," +
+                    "{detail:{phone:" + safePhone + "}}));return true;})()",
+                    value -> {
+                        if (!"true".equals(value) &&
+                            ++attempts[0] < 30) {
+                            handler.postDelayed(this, 300);
+                        }
+                    }
+                );
+            }
+        };
+
+        handler.postDelayed(dispatch, 500);
     }
 
     private boolean hasPermission(String permission) {
@@ -235,6 +265,29 @@ public class MainActivity extends BridgeActivity {
     public class AndroidAslanBridge {
 
         @JavascriptInterface
+        public void setCustomers(String customersJson) {
+            try {
+                JSONArray customers = new JSONArray(customersJson);
+
+                SharedPreferences prefs = getSharedPreferences(
+                    "AslanCallerId",
+                    MODE_PRIVATE
+                );
+
+                prefs.edit()
+                    .putString("customers", customers.toString())
+                    .apply();
+
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "AslanHali",
+                    "Customer sync error",
+                    e
+                );
+            }
+        }
+
+        @JavascriptInterface
         public String getStatus() {
             try {
                 JSONObject result = new JSONObject();
@@ -315,6 +368,7 @@ public class MainActivity extends BridgeActivity {
                     Intent intent;
 
                     switch (key) {
+
                         case "callerId":
                             openCallerIdAfterPermission = true;
                             requestPhonePermissions();
@@ -325,12 +379,14 @@ public class MainActivity extends BridgeActivity {
                                 !hasPermission(
                                     Manifest.permission.POST_NOTIFICATIONS
                                 )) {
+
                                 requestPermissions(
                                     new String[]{
                                         Manifest.permission.POST_NOTIFICATIONS
                                     },
                                     1001
                                 );
+
                                 return;
                             }
 
@@ -367,6 +423,7 @@ public class MainActivity extends BridgeActivity {
                                 intent.setData(
                                     Uri.parse("package:" + getPackageName())
                                 );
+
                             } else {
                                 intent = new Intent(
                                     Settings.ACTION_APP_NOTIFICATION_SETTINGS
