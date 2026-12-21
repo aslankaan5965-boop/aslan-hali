@@ -1,0 +1,559 @@
+package com.aslanhali.app;
+
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.JavascriptInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.ComponentName;
+import android.net.Uri;
+import android.provider.Settings;
+import android.provider.CallLog;
+import android.database.Cursor;
+import android.os.Build;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.app.role.RoleManager;
+import android.os.PowerManager;
+import android.app.NotificationManager;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+import org.json.JSONArray;
+
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+
+    private static final int PHONE_PERMISSION_REQUEST = 2001;
+    private static final int CALL_SCREENING_REQUEST = 2002;
+
+    private boolean openCallerIdAfterPermission = false;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        getBridge().getWebView().addJavascriptInterface(
+            new AndroidAslanBridge(),
+            "AndroidAslan"
+        );
+        handleCallerIntent(getIntent());
+    }
+
+    // Android geri tuşunu önce uygulamanın kendi ekran geçmişine yönlendir.
+    @Override
+    public void onBackPressed() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            super.onBackPressed();
+            return;
+        }
+
+        getBridge().getWebView().evaluateJavascript(
+            "(function(){try{return !!(window.__appBack && window.__appBack());}catch(e){return false;}})()",
+            value -> {
+                if (!"true".equals(value)) {
+                    MainActivity.super.onBackPressed();
+                }
+            }
+        );
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCallerIntent(intent);
+    }
+
+    private void handleCallerIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra("caller_number")) return;
+        final String phone = intent.getStringExtra("caller_number");
+        if (phone == null || phone.trim().isEmpty()) return;
+        intent.removeExtra("caller_number");
+        intent.removeExtra("caller_registered");
+        final String safePhone = JSONObject.quote(phone);
+        final String action = intent.getStringExtra("aslan_action");
+        final String customerId = intent.getStringExtra("customer_id");
+        final String orderId = intent.getStringExtra("order_id");
+        final String safeAction = JSONObject.quote(action == null ? "" : action);
+        final String safeCustomerId = JSONObject.quote(customerId == null ? "" : customerId);
+        final String safeOrderId = JSONObject.quote(orderId == null ? "" : orderId);
+        Handler handler = new Handler(Looper.getMainLooper());
+        final int[] attempts = {0};
+        Runnable dispatch = new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    if (++attempts[0] < 30) handler.postDelayed(this, 300);
+                    return;
+                }
+                getBridge().getWebView().evaluateJavascript(
+                    "(function(){if(!window.__aslanCallerReady)return false;window.dispatchEvent(new CustomEvent('aslanIncomingCaller',{detail:{phone:" + safePhone + ",action:" + safeAction + ",customerId:" + safeCustomerId + ",orderId:" + safeOrderId + "}}));return true;})()",
+                    value -> {
+                        if (!"true".equals(value) && ++attempts[0] < 30) handler.postDelayed(this, 300);
+                    }
+                );
+            }
+        };
+        handler.post(dispatch);
+    }
+
+    private boolean hasPermission(String permission) {
+        return checkSelfPermission(permission)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private boolean isScreeningServiceRegistered() {
+        try {
+            ComponentName component = new ComponentName(
+                this,
+                com.aslanhali.app.CallScreeningService.class
+            );
+
+            ServiceInfo info = getPackageManager().getServiceInfo(
+                component,
+                0
+            );
+
+            return info != null
+                && info.enabled
+                && info.exported
+                && "android.permission.BIND_SCREENING_SERVICE"
+                    .equals(info.permission);
+
+        } catch (Exception e) {
+            android.util.Log.e("AslanHali", "Service check error", e);
+            return false;
+        }
+    }
+
+    private void requestPhonePermissions() {
+        java.util.ArrayList<String> permissions =
+            new java.util.ArrayList<>();
+
+        if (!hasPermission(Manifest.permission.READ_PHONE_STATE)) {
+            permissions.add(Manifest.permission.READ_PHONE_STATE);
+        }
+
+        if (!hasPermission(Manifest.permission.READ_CALL_LOG)) {
+            permissions.add(Manifest.permission.READ_CALL_LOG);
+        }
+
+        if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
+            permissions.add(Manifest.permission.READ_CONTACTS);
+        }
+
+        if (Build.VERSION.SDK_INT >= 26 &&
+            !hasPermission(Manifest.permission.READ_PHONE_NUMBERS)) {
+            permissions.add(Manifest.permission.READ_PHONE_NUMBERS);
+        }
+
+        if (!permissions.isEmpty()) {
+            requestPermissions(
+                permissions.toArray(new String[0]),
+                PHONE_PERMISSION_REQUEST
+            );
+        } else {
+            openCallerIdRole();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+        int requestCode,
+        String[] permissions,
+        int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        );
+
+        if (requestCode == PHONE_PERMISSION_REQUEST) {
+            boolean allGranted = grantResults.length > 0;
+
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    allGranted = false;
+                    break;
+                }
+            }
+
+            if (allGranted && openCallerIdAfterPermission) {
+                openCallerIdAfterPermission = false;
+                openCallerIdRole();
+            } else {
+                openCallerIdAfterPermission = false;
+                showMessage("Telefon izinleri verilmedi.");
+            }
+        } else if (requestCode == 3001) {
+            showMessage(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                ? "Çağrı geçmişi izni etkinleştirildi."
+                : "Çağrı geçmişi izni verilmedi.");
+        }
+    }
+
+    private void openCallerIdRole() {
+        if (Build.VERSION.SDK_INT < 29) {
+            showMessage("Android 10 veya üzeri gerekiyor.");
+            return;
+        }
+
+        try {
+            RoleManager rm = getSystemService(RoleManager.class);
+
+            if (rm == null) {
+                showMessage("RoleManager bulunamadi.");
+                return;
+            }
+
+            if (!rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                showMessage("Call Screening bu cihazda kullanilamiyor.");
+                return;
+            }
+
+            if (rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                showMessage("Arayan kimligi zaten etkin.");
+                return;
+            }
+
+            if (!isScreeningServiceRegistered()) {
+                showMessage("Aslan Hali arama servisi APK icinde bulunamadi.");
+                return;
+            }
+
+            Intent intent = rm.createRequestRoleIntent(
+                RoleManager.ROLE_CALL_SCREENING
+            );
+
+            startActivityForResult(intent, CALL_SCREENING_REQUEST);
+
+        } catch (Exception e) {
+            showMessage("Rol hatasi: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(
+        int requestCode,
+        int resultCode,
+        Intent data
+    ) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == CALL_SCREENING_REQUEST) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = getSystemService(RoleManager.class);
+
+                if (rm != null &&
+                    rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                    showMessage("Arayan kimligi etkinlestirildi.");
+                } else {
+                    showMessage("Arayan kimligi rolu verilmedi.");
+                }
+            }
+        }
+    }
+
+    private void openAppSettings() {
+        Intent intent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + getPackageName())
+        );
+
+        startActivity(intent);
+    }
+
+    public class AndroidAslanBridge {
+
+        @JavascriptInterface
+        public void setCallerData(String dataJson) {
+            try {
+                JSONObject data = new JSONObject(dataJson);
+                JSONArray customers = data.optJSONArray("customers");
+                JSONArray orders = data.optJSONArray("orders");
+                if (customers == null || orders == null) {
+                    throw new IllegalArgumentException("customers/orders missing");
+                }
+                SharedPreferences prefs = getSharedPreferences("AslanCallerId", MODE_PRIVATE);
+                prefs.edit()
+                    .putString("customers", customers.toString())
+                    .putString("orders", orders.toString())
+                    .apply();
+            } catch (Exception e) {
+                android.util.Log.e("AslanHali", "Caller data sync error", e);
+            }
+        }
+
+        @JavascriptInterface
+        public void setCustomers(String customersJson) {
+            try {
+                // Only accept valid JSON arrays; don't overwrite saved data on bad input.
+                JSONArray customers = new JSONArray(customersJson);
+                SharedPreferences prefs = getSharedPreferences(
+                    "AslanCallerId",
+                    MODE_PRIVATE
+                );
+                prefs.edit()
+                    .putString("customers", customers.toString())
+                    .apply();
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "AslanHali",
+                    "Customer sync error",
+                    e
+                );
+            }
+        }
+
+        @JavascriptInterface
+        public void requestCallLogPermission() {
+            runOnUiThread(() -> {
+                if (hasPermission(Manifest.permission.READ_CALL_LOG)) {
+                    return;
+                }
+                requestPermissions(
+                    new String[]{Manifest.permission.READ_CALL_LOG},
+                    3001
+                );
+            });
+        }
+
+        @JavascriptInterface
+        public String getCallLog() {
+            JSONObject result = new JSONObject();
+            JSONArray calls = new JSONArray();
+            try {
+                if (!hasPermission(Manifest.permission.READ_CALL_LOG)) {
+                    result.put("permission", false);
+                    result.put("calls", calls);
+                    return result.toString();
+                }
+
+                long cutoff = System.currentTimeMillis() - (48L * 60L * 60L * 1000L);
+                String[] projection = {
+                    CallLog.Calls._ID,
+                    CallLog.Calls.NUMBER,
+                    CallLog.Calls.DATE,
+                    CallLog.Calls.TYPE,
+                    CallLog.Calls.CACHED_NAME,
+                    CallLog.Calls.DURATION
+                };
+                String selection = CallLog.Calls.DATE + " >= ?";
+                String[] selectionArgs = { String.valueOf(cutoff) };
+                String sortOrder = CallLog.Calls.DATE + " DESC";
+
+                try (Cursor cursor = getContentResolver().query(
+                    CallLog.Calls.CONTENT_URI,
+                    projection,
+                    selection,
+                    selectionArgs,
+                    sortOrder
+                )) {
+                    if (cursor != null) {
+                        int idCol = cursor.getColumnIndex(CallLog.Calls._ID);
+                        int numberCol = cursor.getColumnIndex(CallLog.Calls.NUMBER);
+                        int dateCol = cursor.getColumnIndex(CallLog.Calls.DATE);
+                        int typeCol = cursor.getColumnIndex(CallLog.Calls.TYPE);
+                        int nameCol = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME);
+                        int durationCol = cursor.getColumnIndex(CallLog.Calls.DURATION);
+                        while (cursor.moveToNext()) {
+                            int type = cursor.getInt(typeCol);
+                            String direction;
+                            if (type == CallLog.Calls.INCOMING_TYPE) direction = "gelen";
+                            else if (type == CallLog.Calls.OUTGOING_TYPE) direction = "giden";
+                            else if (type == CallLog.Calls.MISSED_TYPE ||
+                                     type == CallLog.Calls.REJECTED_TYPE ||
+                                     type == CallLog.Calls.BLOCKED_TYPE) direction = "cevapsiz";
+                            else continue;
+
+                            JSONObject item = new JSONObject();
+                            item.put("id", cursor.getString(idCol));
+                            item.put("phone", cursor.getString(numberCol) == null ? "" : cursor.getString(numberCol));
+                            item.put("at", cursor.getLong(dateCol));
+                            item.put("dir", direction);
+                            item.put("name", nameCol >= 0 && !cursor.isNull(nameCol) ? cursor.getString(nameCol) : "");
+                            item.put("duration", durationCol >= 0 ? cursor.getLong(durationCol) : 0);
+                            calls.put(item);
+                        }
+                    }
+                }
+                result.put("permission", true);
+                result.put("deviceId", Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID));
+                result.put("calls", calls);
+            } catch (Exception e) {
+                android.util.Log.e("AslanHali", "Call log read error", e);
+                try { result.put("error", e.getMessage() == null ? "read_error" : e.getMessage()); } catch (Exception ignored) {}
+                try { result.put("permission", hasPermission(Manifest.permission.READ_CALL_LOG)); result.put("calls", calls); } catch (Exception ignored) {}
+            }
+            return result.toString();
+        }
+
+        @JavascriptInterface
+        public String getStatus() {
+            try {
+                JSONObject result = new JSONObject();
+
+                boolean phone = hasPermission(
+                    Manifest.permission.READ_PHONE_STATE
+                );
+
+                boolean callLog = hasPermission(
+                    Manifest.permission.READ_CALL_LOG
+                );
+
+                boolean contacts = hasPermission(
+                    Manifest.permission.READ_CONTACTS
+                );
+
+                boolean phoneNumbers = Build.VERSION.SDK_INT < 26 ||
+                    hasPermission(Manifest.permission.READ_PHONE_NUMBERS);
+
+                boolean notifications = Build.VERSION.SDK_INT < 33 ||
+                    hasPermission(Manifest.permission.POST_NOTIFICATIONS);
+
+                boolean overlay =
+                    Settings.canDrawOverlays(MainActivity.this);
+
+                PowerManager pm =
+                    (PowerManager) getSystemService(POWER_SERVICE);
+
+                boolean battery = Build.VERSION.SDK_INT < 23 ||
+                    pm.isIgnoringBatteryOptimizations(getPackageName());
+
+                boolean fullScreen = Build.VERSION.SDK_INT < 34 ||
+                    getSystemService(NotificationManager.class)
+                    .canUseFullScreenIntent();
+
+                boolean callScreening = false;
+                boolean roleAvailable = false;
+
+                if (Build.VERSION.SDK_INT >= 29) {
+                    RoleManager rm = getSystemService(RoleManager.class);
+
+                    if (rm != null) {
+                        roleAvailable = rm.isRoleAvailable(
+                            RoleManager.ROLE_CALL_SCREENING
+                        );
+
+                        callScreening = rm.isRoleHeld(
+                            RoleManager.ROLE_CALL_SCREENING
+                        );
+                    }
+                }
+
+                boolean service = isScreeningServiceRegistered();
+
+                result.put("phone", phone);
+                result.put("callLog", callLog);
+                result.put("contacts", contacts);
+                result.put("phoneNumbers", phoneNumbers);
+                result.put("notifications", notifications);
+                result.put("overlay", overlay);
+                result.put("battery", battery);
+                result.put("fullScreen", fullScreen);
+                result.put("callScreening", callScreening);
+                result.put("roleAvailable", roleAvailable);
+                result.put("service", service);
+
+                return result.toString();
+
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void openSetting(String key) {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent;
+
+                    switch (key) {
+                        case "callerId":
+                            openCallerIdAfterPermission = true;
+                            requestPhonePermissions();
+                            return;
+
+                        case "notifications":
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                !hasPermission(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )) {
+                                requestPermissions(
+                                    new String[]{
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    },
+                                    1001
+                                );
+                                return;
+                            }
+
+                            intent = new Intent(
+                                Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                            );
+
+                            intent.putExtra(
+                                Settings.EXTRA_APP_PACKAGE,
+                                getPackageName()
+                            );
+                            break;
+
+                        case "overlay":
+                            intent = new Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            break;
+
+                        case "battery":
+                            intent = new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            break;
+
+                        case "fullScreen":
+                            if (Build.VERSION.SDK_INT >= 34) {
+                                intent = new Intent(
+                                    "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"
+                                );
+
+                                intent.setData(
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                            } else {
+                                intent = new Intent(
+                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                );
+
+                                intent.putExtra(
+                                    Settings.EXTRA_APP_PACKAGE,
+                                    getPackageName()
+                                );
+                            }
+                            break;
+
+                        default:
+                            openAppSettings();
+                            return;
+                    }
+
+                    startActivity(intent);
+
+                } catch (Exception e) {
+                    showMessage("Ayar acilamadi: " + e.getMessage());
+                    openAppSettings();
+                }
+            });
+        }
+    }
+}
