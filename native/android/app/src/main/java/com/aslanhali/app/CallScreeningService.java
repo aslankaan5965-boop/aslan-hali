@@ -32,10 +32,17 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     private WindowManager windowManager;
     private View callerView;
     private WindowManager.LayoutParams cardParams;
+    private long enteredAt, systemDelay, customerMs, orderMs, uiWaitMs;
 
     @Override
     public void onScreenCall(Call.Details details) {
         String phone = "";
+
+        // GEÇİCİ ÖLÇÜM: kartın nerede beklediğini görmek için.
+        enteredAt = System.currentTimeMillis();
+        final long createdAt = Build.VERSION.SDK_INT >= 26 ? details.getCreationTimeMillis() : 0;
+        systemDelay = createdAt > 0 ? enteredAt - createdAt : -1;
+        customerMs = orderMs = uiWaitMs = -1;
 
         try {
             Uri handle = details.getHandle();
@@ -383,10 +390,17 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     private void showCallerCard(String phone) {
         final String incomingPhone = phone == null ? "" : phone;
         new Thread(() -> {
+            long t0 = System.currentTimeMillis();
             JSONObject customer = findCustomer(incomingPhone);
+            long t1 = System.currentTimeMillis();
             JSONObject order = customer == null ? null : latestOpenOrder(customer);
-            new Handler(Looper.getMainLooper()).post(() ->
-                    showCallerCardWithData(incomingPhone, customer, order));
+            long t2 = System.currentTimeMillis();
+            customerMs = t1 - t0;
+            orderMs = t2 - t1;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                uiWaitMs = System.currentTimeMillis() - t2;
+                showCallerCardWithData(incomingPhone, customer, order);
+            });
         }, "AslanCallerLookup").start();
     }
 
@@ -684,6 +698,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 cardParams.y = centerY(callerView, cardParams.width);
 
                 windowManager.addView(callerView, cardParams);
+                addTiming((LinearLayout) callerView);
 
                 return;
             }
@@ -1073,11 +1088,28 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             cardParams.y = centerY(callerView, cardParams.width);
 
             windowManager.addView(callerView, cardParams);
+            addTiming((LinearLayout) callerView);
 
         } catch (Exception e) {
             android.util.Log.e("AslanHali", "Kart hatası", e);
             showCallerNotification(phone);
         }
+    }
+
+    // GEÇİCİ: süreleri kartın en altına yazar.
+    private void addTiming(LinearLayout card) {
+        TextView t = new TextView(this);
+        t.setTextColor(0xFF555555);
+        t.setTextSize(11);
+        t.setGravity(Gravity.CENTER);
+        t.setText("Süre ölçülüyor…");
+        card.addView(t);
+        final long start = enteredAt;
+        card.post(() -> t.setText("sistem " + systemDelay
+                + " · müşteri " + customerMs
+                + " · sipariş " + orderMs
+                + " · bekleme " + uiWaitMs
+                + " · toplam " + (System.currentTimeMillis() - start) + " ms"));
     }
 
     // Kartın herhangi bir noktasından sürüklenmesini sağlar.
