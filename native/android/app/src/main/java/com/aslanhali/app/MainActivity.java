@@ -272,6 +272,34 @@ public class MainActivity extends BridgeActivity {
         startActivity(intent);
     }
 
+    // Arama kartı hızlı bulsun diye her müşteri ayrı satıra yazılır: numara<TAB>bilgi
+    private void saveCallerIndex(JSONArray customers) throws java.io.IOException {
+        java.io.File tmp = new java.io.File(getFilesDir(), "caller_index.tmp");
+
+        try (java.io.Writer w = new java.io.BufferedWriter(
+                new java.io.OutputStreamWriter(
+                        new java.io.FileOutputStream(tmp), "UTF-8"))) {
+            for (int i = 0; i < customers.length(); i++) {
+                JSONObject c = customers.optJSONObject(i);
+                if (c == null) continue;
+
+                String d = c.optString("phone").replaceAll("[^0-9]", "");
+                if (d.isEmpty()) continue;
+                if (d.length() > 10) d = d.substring(d.length() - 10);
+
+                w.write(d + "\t" + c.toString() + "\n");
+            }
+        }
+
+        if (!tmp.renameTo(new java.io.File(getFilesDir(), "caller_index.txt"))) {
+            throw new java.io.IOException("caller index rename failed");
+        }
+
+        // Eski büyük liste artık gerekmiyor; ayar dosyası küçük kalsın.
+        getSharedPreferences("AslanCallerId", MODE_PRIVATE)
+                .edit().remove("customers").apply();
+    }
+
     public class AndroidAslanBridge {
 
         @JavascriptInterface
@@ -285,9 +313,9 @@ public class MainActivity extends BridgeActivity {
                 }
                 SharedPreferences prefs = getSharedPreferences("AslanCallerId", MODE_PRIVATE);
                 prefs.edit()
-                    .putString("customers", customers.toString())
                     .putString("orders", orders.toString())
                     .apply();
+                saveCallerIndex(customers);
             } catch (Exception e) {
                 android.util.Log.e("AslanHali", "Caller data sync error", e);
             }
@@ -298,13 +326,7 @@ public class MainActivity extends BridgeActivity {
             try {
                 // Only accept valid JSON arrays; don't overwrite saved data on bad input.
                 JSONArray customers = new JSONArray(customersJson);
-                SharedPreferences prefs = getSharedPreferences(
-                    "AslanCallerId",
-                    MODE_PRIVATE
-                );
-                prefs.edit()
-                    .putString("customers", customers.toString())
-                    .apply();
+                saveCallerIndex(customers);
             } catch (Exception e) {
                 android.util.Log.e(
                     "AslanHali",
