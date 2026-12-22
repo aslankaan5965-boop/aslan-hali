@@ -60,11 +60,23 @@ jobs:
               </intent-filter>\
           </service>' "$MANIFEST"
 
+          sed -i '/<\/application>/i\
+          <activity\
+              android:name="com.aslanhali.app.CallerCardActivity"\
+              android:exported="false"\
+              android:theme="@android:style/Theme.Translucent.NoTitleBar"\
+              android:launchMode="singleInstance"\
+              android:taskAffinity=""\
+              android:excludeFromRecents="true"\
+              android:showWhenLocked="true"\
+              android:turnScreenOn="true" />' "$MANIFEST"
+
       - name: Android Java dosyalarını yerleştir
         run: |
           mkdir -p android/app/src/main/java/com/aslanhali/app
           cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
           cp native/android/app/src/main/java/com/aslanhali/app/CallScreeningService.java android/app/src/main/java/com/aslanhali/app/CallScreeningService.java
+          cp native/android/app/src/main/java/com/aslanhali/app/CallerCardActivity.java android/app/src/main/java/com/aslanhali/app/CallerCardActivity.java
 
       - name: Android senkronizasyonu
         run: npx cap sync android
