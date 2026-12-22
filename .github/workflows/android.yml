@@ -72,12 +72,35 @@ jobs:
               android:showWhenLocked="true"\
               android:turnScreenOn="true" />' "$MANIFEST"
 
+          sed -i '/<\/application>/i\
+          <service\
+              android:name="com.aslanhali.app.CardWindowService"\
+              android:label="Aslan Hali kilit ekrani karti"\
+              android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"\
+              android:exported="true">\
+              <intent-filter>\
+                  <action android:name="android.accessibilityservice.AccessibilityService" />\
+              </intent-filter>\
+              <meta-data\
+                  android:name="android.accessibilityservice"\
+                  android:resource="@xml/card_window_service" />\
+          </service>' "$MANIFEST"
+
+          mkdir -p android/app/src/main/res/xml
+          cat > android/app/src/main/res/xml/card_window_service.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canRetrieveWindowContent="false" />
+          EOF
+
       - name: Android Java dosyalarını yerleştir
         run: |
           mkdir -p android/app/src/main/java/com/aslanhali/app
           cp native/android/app/src/main/java/com/aslanhali/app/MainActivity.java android/app/src/main/java/com/aslanhali/app/MainActivity.java
           cp native/android/app/src/main/java/com/aslanhali/app/CallScreeningService.java android/app/src/main/java/com/aslanhali/app/CallScreeningService.java
           cp native/android/app/src/main/java/com/aslanhali/app/CallerCardActivity.java android/app/src/main/java/com/aslanhali/app/CallerCardActivity.java
+          cp native/android/app/src/main/java/com/aslanhali/app/CardWindowService.java android/app/src/main/java/com/aslanhali/app/CardWindowService.java
 
       - name: Android senkronizasyonu
         run: npx cap sync android
