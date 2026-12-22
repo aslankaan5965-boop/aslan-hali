@@ -69,6 +69,19 @@ jobs:
       - name: Android senkronizasyonu
         run: npx cap sync android
 
+      - name: Kütüphane sürümünü sabitle
+        run: |
+          cat >> android/build.gradle <<'EOF'
+
+          allprojects {
+              configurations.all {
+                  resolutionStrategy {
+                      force 'androidx.work:work-runtime:2.9.1', 'androidx.work:work-runtime-ktx:2.9.1'
+                  }
+              }
+          }
+          EOF
+
       - name: Gradle indirme zaman aşımını artır
         run: |
           sed -i '/^distributionUrl=/i networkTimeout=120000' android/gradle/wrapper/gradle-wrapper.properties
