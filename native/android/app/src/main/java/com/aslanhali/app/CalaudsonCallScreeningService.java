@@ -37,6 +37,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     public void onScreenCall(Call.Details details) {
         String phone = "";
 
+        // GEÇİCİ ÖLÇÜM: arama sisteme düştükten kaç ms sonra bize haber verildi?
+        final long enteredAt = System.currentTimeMillis();
+        final long createdAt = Build.VERSION.SDK_INT >= 26 ? details.getCreationTimeMillis() : 0;
+        final long systemDelay = createdAt > 0 ? enteredAt - createdAt : -1;
+
         try {
             Uri handle = details.getHandle();
             if (handle != null) {
@@ -44,6 +49,12 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             }
         } catch (Exception e) {
             android.util.Log.e("AslanHali", "Numara okuma hatası", e);
+        }
+
+        // Kartı, aramaya yanıt vermeden ve veri okumadan ÖNCE ekrana koy.
+        // Ekranda pencere olunca sistem uygulamayı arka planda yavaşlatmaz.
+        if (Build.VERSION.SDK_INT >= 26 && Settings.canDrawOverlays(this)) {
+            showLoadingCard(phone);
         }
 
         try {
@@ -68,6 +79,9 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 if (Build.VERSION.SDK_INT >= 23
                         && Settings.canDrawOverlays(this)) {
                     showCallerCard(incomingPhone);
+                    android.widget.Toast.makeText(this,
+                            "TEST v2 · sistem gecikmesi: " + systemDelay + " ms",
+                            android.widget.Toast.LENGTH_LONG).show();
                 } else {
                     showCallerNotification(incomingPhone);
                 }
@@ -327,6 +341,48 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         t.setPadding(dp(5), dp(4), dp(5), dp(4));
 
         return t;
+    }
+
+    // Kartın yüksekliğini ölçüp ekranın ortasına yerleştirir.
+    private int centerY(View v, int width) {
+        v.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int h = getResources().getDisplayMetrics().heightPixels;
+        return Math.max(0, (h - v.getMeasuredHeight()) / 2);
+    }
+
+    // Müşteri bilgisi hazır olana kadar görünen küçük kart.
+    private void showLoadingCard(String phone) {
+        try {
+            if (windowManager == null) {
+                windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+            }
+            removeCallerCard();
+
+            TextView t = text("ASLAN HALI YIKAMA\n☎ " + phone + "\nBilgiler yükleniyor…", 16, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(12), dp(14), dp(12), dp(14));
+            t.setBackground(roundRect(0xFF15549A, dp(18), 0x00FFFFFF, 0));
+            t.setOnClickListener(v -> removeCallerCard());
+
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    getResources().getDisplayMetrics().widthPixels - dp(28),
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+            );
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.x = dp(14);
+            lp.y = centerY(t, lp.width);
+
+            windowManager.addView(t, lp);
+            callerView = t;
+        } catch (Exception e) {
+            android.util.Log.e("AslanHali", "Ön kart hatası", e);
+        }
     }
 
     // Çağrı geldiğinde SharedPreferences/JSON taramasını ana iş parçacığında
@@ -633,7 +689,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 cardParams.gravity = Gravity.TOP | Gravity.LEFT;
                 cardParams.x = dp(14);
-                cardParams.y = dp(55);
+                cardParams.y = centerY(callerView, cardParams.width);
 
                 windowManager.addView(callerView, cardParams);
 
@@ -1022,7 +1078,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
             cardParams.gravity = Gravity.TOP | Gravity.LEFT;
             cardParams.x = dp(14);
-            cardParams.y = dp(55);
+            cardParams.y = centerY(callerView, cardParams.width);
 
             windowManager.addView(callerView, cardParams);
 
