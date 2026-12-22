@@ -1,0 +1,12 @@
+{
+  "appId": "com.aslanhali.app",
+  "appName": "Aslan Hali",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": ""
+    }
+  }
+}
