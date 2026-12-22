@@ -19,6 +19,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -32,17 +33,10 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     private WindowManager windowManager;
     private View callerView;
     private WindowManager.LayoutParams cardParams;
-    private long enteredAt, systemDelay, customerMs, orderMs, uiWaitMs;
 
     @Override
     public void onScreenCall(Call.Details details) {
         String phone = "";
-
-        // GEÇİCİ ÖLÇÜM: kartın nerede beklediğini görmek için.
-        enteredAt = System.currentTimeMillis();
-        final long createdAt = Build.VERSION.SDK_INT >= 26 ? details.getCreationTimeMillis() : 0;
-        systemDelay = createdAt > 0 ? enteredAt - createdAt : -1;
-        customerMs = orderMs = uiWaitMs = -1;
 
         try {
             Uri handle = details.getHandle();
@@ -358,7 +352,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             if (windowManager == null) {
                 windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
             }
-            removeCallerCard();
+            removeOverlay();
 
             TextView t = text("ASLAN HALI YIKAMA\n☎ " + phone + "\nBilgiler yükleniyor…", 16, true);
             t.setGravity(Gravity.CENTER);
@@ -378,8 +372,8 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             lp.x = dp(14);
             lp.y = centerY(t, lp.width);
 
-            windowManager.addView(t, lp);
             callerView = t;
+            present(t, lp);
         } catch (Exception e) {
             android.util.Log.e("AslanHali", "Ön kart hatası", e);
         }
@@ -391,17 +385,10 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     private void showCallerCard(String phone) {
         final String incomingPhone = phone == null ? "" : phone;
         new Thread(() -> {
-            long t0 = System.currentTimeMillis();
             JSONObject customer = findCustomer(incomingPhone);
-            long t1 = System.currentTimeMillis();
             JSONObject order = customer == null ? null : latestOpenOrder(customer);
-            long t2 = System.currentTimeMillis();
-            customerMs = t1 - t0;
-            orderMs = t2 - t1;
-            new Handler(Looper.getMainLooper()).post(() -> {
-                uiWaitMs = System.currentTimeMillis() - t2;
-                showCallerCardWithData(incomingPhone, customer, order);
-            });
+            new Handler(Looper.getMainLooper()).post(() ->
+                    showCallerCardWithData(incomingPhone, customer, order));
         }, "AslanCallerLookup").start();
     }
 
@@ -412,7 +399,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                         getSystemService(WINDOW_SERVICE);
             }
 
-            removeCallerCard();
+            removeOverlay();
 
             // Müşteri/sipariş bilgileri arka planda hazırlandı.
             // YENİ MÜŞTERİ KARTI
@@ -698,8 +685,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 cardParams.x = dp(14);
                 cardParams.y = centerY(callerView, cardParams.width);
 
-                windowManager.addView(callerView, cardParams);
-                addTiming((LinearLayout) callerView);
+                present(callerView, cardParams);
 
                 return;
             }
@@ -1088,29 +1074,12 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             cardParams.x = dp(14);
             cardParams.y = centerY(callerView, cardParams.width);
 
-            windowManager.addView(callerView, cardParams);
-            addTiming((LinearLayout) callerView);
+            present(callerView, cardParams);
 
         } catch (Exception e) {
             android.util.Log.e("AslanHali", "Kart hatası", e);
             showCallerNotification(phone);
         }
-    }
-
-    // GEÇİCİ: süreleri kartın en altına yazar.
-    private void addTiming(LinearLayout card) {
-        TextView t = new TextView(this);
-        t.setTextColor(0xFF555555);
-        t.setTextSize(11);
-        t.setGravity(Gravity.CENTER);
-        t.setText("Süre ölçülüyor…");
-        card.addView(t);
-        final long start = enteredAt;
-        card.post(() -> t.setText("sistem " + systemDelay
-                + " · müşteri " + customerMs
-                + " · sipariş " + orderMs
-                + " · bekleme " + uiWaitMs
-                + " · toplam " + (System.currentTimeMillis() - start) + " ms"));
     }
 
     // Kartın herhangi bir noktasından sürüklenmesini sağlar.
@@ -1252,8 +1221,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     // WhatsApp açılmadan önce arama kartını kapat.
-                    removeCallerCard();
-                    startActivity(i);
+                    openFromCard(i);
 
                 } catch (Exception e) {
                     android.util.Log.e(
@@ -1282,8 +1250,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 i.putExtra("caller_number", phone);
 
                 // Uygulama açılmadan önce arama kartını kapat.
-                removeCallerCard();
-                startActivity(i);
+                openFromCard(i);
             }
         });
     }
@@ -1360,8 +1327,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     // WhatsApp açılmadan önce arama kartını kapat.
-                    removeCallerCard();
-                    startActivity(i);
+                    openFromCard(i);
 
                 } catch (Exception e) {
                     android.util.Log.e(
@@ -1390,13 +1356,30 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 i.putExtra("caller_number", phone);
 
                 // Uygulama açılmadan önce arama kartını kapat.
-                removeCallerCard();
-                startActivity(i);
+                openFromCard(i);
             }
         });
     }
 
-    private void removeCallerCard() {
+    private void present(View view, WindowManager.LayoutParams lp) {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+
+        if (km != null && km.isKeyguardLocked()) {
+            cardParams = null;
+            CallerCardActivity.show(this, view);
+        } else {
+            windowManager.addView(view, lp);
+        }
+    }
+
+    private void openFromCard(Intent i) {
+        if (CallerCardActivity.openAfterUnlock(i)) return;
+        removeCallerCard();
+        startActivity(i);
+    }
+
+    private void removeOverlay() {
+        // Kilit ekranı kartı pencereye eklenmediği için hata yok sayılır.
         try {
             if (callerView != null && windowManager != null) {
                 windowManager.removeView(callerView);
@@ -1405,6 +1388,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         }
 
         callerView = null;
+    }
+
+    private void removeCallerCard() {
+        removeOverlay();
+        CallerCardActivity.close();
     }
 
     private void showCallerNotification(String phone) {
