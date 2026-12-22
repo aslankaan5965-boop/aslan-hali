@@ -335,6 +335,15 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         return t;
     }
 
+    // Kartın yüksekliğini ölçüp ekranın ortasına yerleştirir.
+    private int centerY(View v, int width) {
+        v.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int h = getResources().getDisplayMetrics().heightPixels;
+        return Math.max(0, (h - v.getMeasuredHeight()) / 2);
+    }
+
     // Müşteri bilgisi hazır olana kadar görünen küçük kart.
     private void showLoadingCard(String phone) {
         try {
@@ -359,7 +368,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             );
             lp.gravity = Gravity.TOP | Gravity.LEFT;
             lp.x = dp(14);
-            lp.y = dp(55);
+            lp.y = centerY(t, lp.width);
 
             windowManager.addView(t, lp);
             callerView = t;
@@ -672,7 +681,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
                 cardParams.gravity = Gravity.TOP | Gravity.LEFT;
                 cardParams.x = dp(14);
-                cardParams.y = dp(55);
+                cardParams.y = centerY(callerView, cardParams.width);
 
                 windowManager.addView(callerView, cardParams);
 
@@ -1061,7 +1070,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
             cardParams.gravity = Gravity.TOP | Gravity.LEFT;
             cardParams.x = dp(14);
-            cardParams.y = dp(55);
+            cardParams.y = centerY(callerView, cardParams.width);
 
             windowManager.addView(callerView, cardParams);
 
