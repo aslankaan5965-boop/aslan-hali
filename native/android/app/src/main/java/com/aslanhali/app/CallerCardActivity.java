@@ -1,21 +1,27 @@
 package com.aslanhali.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.telecom.TelecomManager;
+import android.telephony.TelephonyManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 // Telefon kilitliyken arama kartını kilit ekranının üstünde gösterir.
 public class CallerCardActivity extends Activity {
@@ -111,12 +117,96 @@ public class CallerCardActivity extends Activity {
             ((ViewGroup) card.getParent()).removeView(card);
         }
 
-        FrameLayout root = new FrameLayout(this);
-        root.addView(card, new FrameLayout.LayoutParams(
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        addCallButtons(root);
         setContentView(root);
         fitToCard();
+    }
+
+    private Button answerButton;
+    private Button endButton;
+
+    // Kilit ekranında sistemin butonuna basılamadığı için kendi butonlarımız.
+    private void addCallButtons(LinearLayout root) {
+        answerButton = null;
+        endButton = null;
+
+        if (Build.VERSION.SDK_INT < 28) return;
+
+        if (checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS)
+                != PackageManager.PERMISSION_GRANTED) {
+            TextView hint = new TextView(this);
+            hint.setText("Cevaplama butonu için uygulamayı bir kez açıp izin verin.");
+            hint.setTextColor(Color.WHITE);
+            hint.setBackgroundColor(0xFF15549A);
+            hint.setGravity(Gravity.CENTER);
+            root.addView(hint);
+            return;
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        endButton = callButton(row, "REDDET", 0xFFD93025);
+        answerButton = callButton(row, "CEVAPLA", 0xFF1E8E3E);
+
+        endButton.setOnClickListener(v -> {
+            try {
+                TelecomManager tm = (TelecomManager) getSystemService(TELECOM_SERVICE);
+                if (tm != null && tm.endCall()) close();
+            } catch (SecurityException e) {
+                android.util.Log.e("AslanHali", "Arama kapatılamadı", e);
+            }
+        });
+
+        answerButton.setOnClickListener(v -> {
+            try {
+                TelecomManager tm = (TelecomManager) getSystemService(TELECOM_SERVICE);
+                if (tm != null) tm.acceptRingingCall();
+            } catch (SecurityException e) {
+                android.util.Log.e("AslanHali", "Arama cevaplanamadı", e);
+            }
+        });
+
+        root.addView(row);
+        showCallState();
+    }
+
+    private Button callButton(LinearLayout row, String label, int color) {
+        float d = getResources().getDisplayMetrics().density;
+
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(16);
+        b.setTextColor(Color.WHITE);
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(30 * d);
+        b.setBackground(bg);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (58 * d), 1);
+        lp.setMargins((int) (6 * d), (int) (10 * d), (int) (6 * d), 0);
+        row.addView(b, lp);
+        return b;
+    }
+
+    // Arama cevaplandıysa CEVAPLA gizlenir, REDDET "aramayı bitir" olur.
+    private void showCallState() {
+        if (answerButton == null || endButton == null) return;
+
+        TelephonyManager t = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+        boolean talking;
+        try {
+            talking = t != null && t.getCallState() == TelephonyManager.CALL_STATE_OFFHOOK;
+        } catch (SecurityException e) {
+            return;
+        }
+
+        answerButton.setVisibility(talking ? View.GONE : View.VISIBLE);
+        endButton.setText(talking ? "ARAMAYI BİTİR" : "REDDET");
     }
 
     // Pencere yalnızca kart kadar yer kaplar; kartın dışına dokunuşlar
@@ -168,6 +258,8 @@ public class CallerCardActivity extends Activity {
                 } catch (SecurityException e) {
                     return;
                 }
+
+                showCallState();
 
                 if (inCall) {
                     sawCall = true;
