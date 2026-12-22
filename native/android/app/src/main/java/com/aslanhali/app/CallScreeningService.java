@@ -30,8 +30,10 @@ import org.json.JSONObject;
 
 public class CallScreeningService extends android.telecom.CallScreeningService {
 
-    private WindowManager windowManager;
-    private View callerView;
+    // static: yeni aramada servis yeniden kurulsa da ekrandaki kart bulunup kaldırılır.
+    private static WindowManager windowManager;
+    private static View callerView;
+    private static final Handler CALL_WATCH = new Handler(Looper.getMainLooper());
     private WindowManager.LayoutParams cardParams;
 
     @Override
@@ -352,7 +354,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
             if (windowManager == null) {
                 windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
             }
-            removeOverlay();
+            removeCallerCard();
 
             TextView t = text("ASLAN HALI YIKAMA\n☎ " + phone + "\nBilgiler yükleniyor…", 16, true);
             t.setGravity(Gravity.CENTER);
@@ -399,7 +401,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                         getSystemService(WINDOW_SERVICE);
             }
 
-            removeOverlay();
+            removeCallerCard();
 
             // Müşteri/sipariş bilgileri arka planda hazırlandı.
             // YENİ MÜŞTERİ KARTI
@@ -1101,14 +1103,11 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         public boolean dispatchTouchEvent(android.view.MotionEvent event) {
             int action = event.getActionMasked();
 
-            // Kilit ekranında (cardParams yok) kartı ayrı sayfa taşır.
-            boolean onLockScreen = cardParams == null;
-
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 downRawX = event.getRawX();
                 downRawY = event.getRawY();
-                startX = onLockScreen ? CallerCardActivity.windowX() : cardParams.x;
-                startY = onLockScreen ? CallerCardActivity.windowY() : cardParams.y;
+                startX = cardParams != null ? cardParams.x : dp(14);
+                startY = cardParams != null ? cardParams.y : dp(40);
                 dragging = false;
                 super.dispatchTouchEvent(event);
                 return true;
@@ -1152,10 +1151,7 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     }
 
     private void moveCard(int x, int y) {
-        if (cardParams == null) {
-            CallerCardActivity.move(x, y);
-            return;
-        }
+        if (cardParams == null) return;
         cardParams.x = x;
         cardParams.y = y;
         try {
@@ -1385,23 +1381,59 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
 
     private void present(View view, WindowManager.LayoutParams lp) {
         KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        boolean locked = km != null && km.isKeyguardLocked();
+        CardWindowService overLock = CardWindowService.instance;
 
-        if (km != null && km.isKeyguardLocked()) {
-            cardParams = null;
-            CallerCardActivity.show(this, view);
+        if (locked && overLock != null && Build.VERSION.SDK_INT >= 22) {
+            // Bu katman kilit ekranının üstünde durur; kartın dışındaki
+            // dokunuşlar telefonun kendi tuşlarına gider.
+            lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+            lp.y = dp(40); // alttaki cevaplama ve hoparlör tuşları açık kalsın
+            windowManager = (WindowManager) overLock.getSystemService(WINDOW_SERVICE);
+            windowManager.addView(view, lp);
+            watchCall();
         } else {
+            windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
             windowManager.addView(view, lp);
         }
     }
 
+    // Arama bitince kilit ekranındaki kartı kaldır.
+    private void watchCall() {
+        CALL_WATCH.removeCallbacksAndMessages(null);
+        CALL_WATCH.postDelayed(new Runnable() {
+            private boolean sawCall = false;
+
+            @Override
+            public void run() {
+                if (callerView == null) return;
+
+                boolean inCall;
+                try {
+                    android.telecom.TelecomManager tm =
+                            (android.telecom.TelecomManager) getSystemService(TELECOM_SERVICE);
+                    inCall = tm != null && tm.isInCall();
+                } catch (SecurityException e) {
+                    return;
+                }
+
+                if (inCall) {
+                    sawCall = true;
+                } else if (sawCall) {
+                    removeCallerCard();
+                    return;
+                }
+                CALL_WATCH.postDelayed(this, 1000);
+            }
+        }, 500);
+    }
+
     private void openFromCard(Intent i) {
-        if (CallerCardActivity.openAfterUnlock(i)) return;
         removeCallerCard();
         startActivity(i);
     }
 
-    private void removeOverlay() {
-        // Kilit ekranı kartı pencereye eklenmediği için hata yok sayılır.
+    private void removeCallerCard() {
         try {
             if (callerView != null && windowManager != null) {
                 windowManager.removeView(callerView);
@@ -1410,11 +1442,6 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         }
 
         callerView = null;
-    }
-
-    private void removeCallerCard() {
-        removeOverlay();
-        CallerCardActivity.close();
     }
 
     private void showCallerNotification(String phone) {
