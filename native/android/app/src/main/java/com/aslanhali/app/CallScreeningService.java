@@ -1101,11 +1101,14 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
         public boolean dispatchTouchEvent(android.view.MotionEvent event) {
             int action = event.getActionMasked();
 
+            // Kilit ekranında (cardParams yok) kartı ayrı sayfa taşır.
+            boolean onLockScreen = cardParams == null;
+
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 downRawX = event.getRawX();
                 downRawY = event.getRawY();
-                startX = cardParams != null ? cardParams.x : dp(14);
-                startY = cardParams != null ? cardParams.y : dp(55);
+                startX = onLockScreen ? CallerCardActivity.windowX() : cardParams.x;
+                startY = onLockScreen ? CallerCardActivity.windowY() : cardParams.y;
                 dragging = false;
                 super.dispatchTouchEvent(event);
                 return true;
@@ -1116,17 +1119,14 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                 float dy = event.getRawY() - downRawY;
                 if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                     dragging = true;
+                    // Sürükleme başlayınca alttaki buton basılmış sayılmasın.
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
                 }
-                if (dragging && cardParams != null && windowManager != null) {
-                    int screenW = getResources().getDisplayMetrics().widthPixels;
-                    int screenH = getResources().getDisplayMetrics().heightPixels;
-                    int maxX = Math.max(0, screenW - getWidth());
-                    int maxY = Math.max(0, screenH - getHeight());
-                    cardParams.gravity = Gravity.TOP | Gravity.LEFT;
-                    cardParams.x = Math.max(0, Math.min(maxX, startX + Math.round(dx)));
-                    cardParams.y = Math.max(0, Math.min(maxY, startY + Math.round(dy)));
-                    try { windowManager.updateViewLayout(callerView, cardParams); }
-                    catch (Exception ignored) { }
+                if (dragging) {
+                    moveCard(startX + Math.round(dx), startY + Math.round(dy));
                     return true;
                 }
                 return super.dispatchTouchEvent(event);
@@ -1136,9 +1136,31 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
                     action == android.view.MotionEvent.ACTION_CANCEL) {
                 boolean wasDragging = dragging;
                 dragging = false;
-                if (wasDragging) return true;
+                if (wasDragging) {
+                    // Sağa ya da sola yeterince kaydırılırsa kart kapanır.
+                    if (action == android.view.MotionEvent.ACTION_UP
+                            && Math.abs(event.getRawX() - downRawX) > getWidth() / 3f) {
+                        removeCallerCard();
+                    } else {
+                        moveCard(startX, startY + Math.round(event.getRawY() - downRawY));
+                    }
+                    return true;
+                }
             }
             return super.dispatchTouchEvent(event);
+        }
+    }
+
+    private void moveCard(int x, int y) {
+        if (cardParams == null) {
+            CallerCardActivity.move(x, y);
+            return;
+        }
+        cardParams.x = x;
+        cardParams.y = y;
+        try {
+            windowManager.updateViewLayout(callerView, cardParams);
+        } catch (Exception ignored) {
         }
     }
 
