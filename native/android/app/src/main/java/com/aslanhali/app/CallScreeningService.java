@@ -125,20 +125,21 @@ public class CallScreeningService extends android.telecom.CallScreeningService {
     }
 
     private JSONObject findCustomer(String phone) {
-        try {
-            JSONArray a = new JSONArray(
-                    getSharedPreferences("AslanCallerId", MODE_PRIVATE)
-                            .getString("customers", "[]")
-            );
+        String key = phoneKey(phone);
+        if (key.isEmpty()) return null;
 
-            String key = phoneKey(phone);
+        String prefix = key + "\t";
 
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject c = a.optJSONObject(i);
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.InputStreamReader(
+                        new java.io.FileInputStream(
+                                new java.io.File(getFilesDir(), "caller_index.txt")),
+                        "UTF-8"))) {
+            String line;
 
-                if (c != null &&
-                        key.equals(phoneKey(c.optString("phone")))) {
-                    return c;
+            while ((line = r.readLine()) != null) {
+                if (line.startsWith(prefix)) {
+                    return new JSONObject(line.substring(prefix.length()));
                 }
             }
 
