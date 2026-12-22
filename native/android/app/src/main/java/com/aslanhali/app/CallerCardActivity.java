@@ -3,13 +3,17 @@ package com.aslanhali.app;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.telecom.TelecomManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -94,6 +98,7 @@ public class CallerCardActivity extends Activity {
 
         current = this;
         render();
+        watchCall();
     }
 
     private void render() {
@@ -106,17 +111,73 @@ public class CallerCardActivity extends Activity {
             ((ViewGroup) card.getParent()).removeView(card);
         }
 
-        int margin = (int) (14 * getResources().getDisplayMetrics().density + 0.5f);
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER);
-        lp.setMargins(margin, 0, margin, 0);
-
         FrameLayout root = new FrameLayout(this);
-        root.addView(card, lp);
+        root.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(root);
+        fitToCard();
+    }
+
+    // Pencere yalnızca kart kadar yer kaplar; kartın dışına dokunuşlar
+    // alttaki arama ekranına gider.
+    private void fitToCard() {
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+
+        int gap = (int) (28 * getResources().getDisplayMetrics().density + 0.5f);
+        w.setGravity(Gravity.CENTER);
+        w.setLayout(getResources().getDisplayMetrics().widthPixels - gap,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    static int windowX() {
+        return current == null ? 0 : current.getWindow().getAttributes().x;
+    }
+
+    static int windowY() {
+        return current == null ? 0 : current.getWindow().getAttributes().y;
+    }
+
+    // Kartı parmakla taşımak için (ekran ortasına göre konum).
+    static void move(int x, int y) {
+        if (current == null) return;
+        WindowManager.LayoutParams lp = current.getWindow().getAttributes();
+        lp.x = x;
+        lp.y = y;
+        current.getWindow().setAttributes(lp);
+    }
+
+    // Arama bittiyse kartı kapat ki kilit ekranı serbest kalsın.
+    private void watchCall() {
+        MAIN.postDelayed(new Runnable() {
+            private boolean sawCall = false;
+
+            @Override
+            public void run() {
+                if (current != CallerCardActivity.this) return;
+
+                boolean inCall;
+                try {
+                    TelecomManager tm = (TelecomManager) getSystemService(TELECOM_SERVICE);
+                    inCall = tm != null && tm.isInCall();
+                } catch (SecurityException e) {
+                    return;
+                }
+
+                if (inCall) {
+                    sawCall = true;
+                } else if (sawCall) {
+                    close();
+                    return;
+                }
+                MAIN.postDelayed(this, 1000);
+            }
+        }, 500);
     }
 
     @Override
