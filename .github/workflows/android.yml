@@ -71,6 +71,9 @@ jobs:
 
       - name: Kütüphane sürümünü sabitle
         run: |
+          sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 23/' android/variables.gradle
+          grep -n "minSdkVersion = 23" android/variables.gradle
+
           cat >> android/build.gradle <<'EOF'
 
           allprojects {
