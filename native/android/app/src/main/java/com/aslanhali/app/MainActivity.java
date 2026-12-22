@@ -41,6 +41,15 @@ public class MainActivity extends BridgeActivity {
             "AndroidAslan"
         );
         handleCallerIntent(getIntent());
+
+        // Kilit ekranındaki CEVAPLA / REDDET butonları için izin.
+        if (Build.VERSION.SDK_INT >= 26
+                && !hasPermission(Manifest.permission.ANSWER_PHONE_CALLS)) {
+            requestPermissions(
+                    new String[]{Manifest.permission.ANSWER_PHONE_CALLS},
+                    3002
+            );
+        }
     }
 
     // Android geri tuşunu önce uygulamanın kendi ekran geçmişine yönlendir.
