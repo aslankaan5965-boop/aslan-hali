@@ -45,6 +45,125 @@ public class MainActivity extends BridgeActivity {
         }
     };
 
+    /* ---------- Tüm izinler: sırayla ---------- */
+    private static final int WIZARD_PERMISSIONS = 3100;
+    private static final int WIZARD_SCREEN = 3101;
+    private int wizardStep = -1;
+
+    private void startPermissionWizard() {
+        wizardStep = 0;
+        nextPermissionStep();
+    }
+
+    private void nextPermissionStep() {
+        if (wizardStep < 0 || isFinishing()) return;
+        int step = wizardStep++;
+
+        if (step == 0) {
+            java.util.ArrayList<String> need = new java.util.ArrayList<>();
+            String[] all = {
+                    Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.READ_CALL_LOG,
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.SEND_SMS,
+                    Build.VERSION.SDK_INT >= 26 ? Manifest.permission.READ_PHONE_NUMBERS : null,
+                    Build.VERSION.SDK_INT >= 33 ? Manifest.permission.POST_NOTIFICATIONS : null
+            };
+            for (String p : all) {
+                if (p != null && !hasPermission(p)) need.add(p);
+            }
+            if (need.isEmpty()) nextPermissionStep();
+            else requestPermissions(need.toArray(new String[0]), WIZARD_PERMISSIONS);
+            return;
+        }
+
+        Uri me = Uri.parse("package:" + getPackageName());
+
+        if (step == 1) {
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) { nextPermissionStep(); return; }
+            askStep("Diğer uygulamaların üzerinde gösterme",
+                    "Arama kartının görünmesi için açın, sonra geri dönün.",
+                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, me));
+            return;
+        }
+
+        if (step == 2) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = getSystemService(RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)
+                        && !rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                    askStep("Arayan kimliği",
+                            "Açılan pencerede Aslan Halı'yı seçin.",
+                            rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING));
+                    return;
+                }
+            }
+            nextPermissionStep();
+            return;
+        }
+
+        if (step == 3) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(getPackageName())) { nextPermissionStep(); return; }
+            askStep("Pil optimizasyonu",
+                    "Uygulamanın arka planda kapatılmaması için izin verin.",
+                    new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me));
+            return;
+        }
+
+        if (step == 4) {
+            if (Build.VERSION.SDK_INT < 34
+                    || getSystemService(NotificationManager.class).canUseFullScreenIntent()) { nextPermissionStep(); return; }
+            askStep("Tam ekran bildirim",
+                    "İzni açın, sonra geri dönün.",
+                    new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", me));
+            return;
+        }
+
+        if (step == 5) {
+            if (isCardServiceEnabled()) { nextPermissionStep(); return; }
+            askStep("Kilit ekranı müşteri kartı",
+                    "Listeden 'Aslan Hali kilit ekrani karti'nı açın.\n\n"
+                            + "'Kısıtlanmış ayar' uyarısı çıkarsa: Uygulama bilgisi > sağ üst ⋮ > "
+                            + "Kısıtlanmış ayarlara izin ver. Sonra Ayarlar bölümünden tekrar deneyin.",
+                    new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+
+        wizardStep = -1;
+        runJs("window.__permDone&&window.__permDone()");
+        showMessage("İzin adımları tamamlandı.");
+    }
+
+    private void askStep(String title, String text, Intent screen) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(text)
+                .setCancelable(false)
+                .setPositiveButton("Aç", (d, w) -> {
+                    try {
+                        startActivityForResult(screen, WIZARD_SCREEN);
+                    } catch (Exception e) {
+                        showMessage("Ekran açılamadı: " + e.getMessage());
+                        nextPermissionStep();
+                    }
+                })
+                .setNegativeButton("Atla", (d, w) -> nextPermissionStep())
+                .setNeutralButton("Uygulama bilgisi", (d, w) -> {
+                    wizardStep--; // dönünce aynı adım yeniden sorulur
+                    startActivityForResult(new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())), WIZARD_SCREEN);
+                })
+                .show();
+    }
+
+    private boolean isCardServiceEnabled() {
+        String on = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return on != null && on.contains("CardWindowService");
+    }
+
     private void runJs(String js) {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().post(() ->
@@ -76,13 +195,11 @@ public class MainActivity extends BridgeActivity {
             registerReceiver(smsReceiver, smsFilter);
         }
 
-        // Kilit ekranındaki CEVAPLA / REDDET butonları için izin.
-        if (Build.VERSION.SDK_INT >= 26
-                && !hasPermission(Manifest.permission.ANSWER_PHONE_CALLS)) {
-            requestPermissions(
-                    new String[]{Manifest.permission.ANSWER_PHONE_CALLS},
-                    3002
-            );
+        // İlk açılışta bütün izinler sırayla istenir.
+        SharedPreferences first = getSharedPreferences("AslanSetup", MODE_PRIVATE);
+        if (!first.getBoolean("wizardShown", false)) {
+            first.edit().putBoolean("wizardShown", true).apply();
+            startPermissionWizard();
         }
     }
 
@@ -220,6 +337,10 @@ public class MainActivity extends BridgeActivity {
             grantResults
         );
 
+        if (requestCode == WIZARD_PERMISSIONS) {
+            nextPermissionStep();
+        }
+
         if (requestCode == 3003) {
             runJs("window.__smsPermission&&window.__smsPermission()");
         }
@@ -295,6 +416,11 @@ public class MainActivity extends BridgeActivity {
         Intent data
     ) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == WIZARD_SCREEN) {
+            nextPermissionStep();
+            return;
+        }
 
         if (requestCode == CALL_SCREENING_REQUEST) {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -597,6 +723,8 @@ public class MainActivity extends BridgeActivity {
                 result.put("callScreening", callScreening);
                 result.put("roleAvailable", roleAvailable);
                 result.put("service", service);
+                result.put("sms", hasPermission(Manifest.permission.SEND_SMS));
+                result.put("accessibility", isCardServiceEnabled());
 
                 return result.toString();
 
@@ -612,6 +740,22 @@ public class MainActivity extends BridgeActivity {
                     Intent intent;
 
                     switch (key) {
+                        case "all":
+                            startPermissionWizard();
+                            return;
+
+                        case "sms":
+                            if (hasPermission(Manifest.permission.SEND_SMS)) {
+                                openAppSettings();
+                            } else {
+                                requestPermissions(new String[]{Manifest.permission.SEND_SMS}, 3003);
+                            }
+                            return;
+
+                        case "accessibility":
+                            intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                            break;
+
                         case "callerId":
                             openCallerIdAfterPermission = true;
                             requestPhonePermissions();
