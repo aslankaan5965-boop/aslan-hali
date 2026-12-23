@@ -32,6 +32,32 @@ public class MainActivity extends BridgeActivity {
 
     private boolean openCallerIdAfterPermission = false;
 
+    private static final String SMS_SENT = "com.aslanhali.app.SMS_SENT";
+
+    private final android.content.BroadcastReceiver smsReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context context, Intent intent) {
+            boolean ok = getResultCode() == RESULT_OK;
+            // Uzun mesajda yalnızca son parça (ya da hata) bildirilir.
+            if (ok && !intent.getBooleanExtra("last", true)) return;
+            runJs("window.__smsResult&&window.__smsResult(" + ok + ","
+                    + JSONObject.quote(String.valueOf(intent.getStringExtra("tag"))) + ")");
+        }
+    };
+
+    private void runJs(String js) {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().post(() ->
+                    getBridge().getWebView().evaluateJavascript(js, null));
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        try { unregisterReceiver(smsReceiver); } catch (Exception ignored) {}
+        super.onDestroy();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -41,6 +67,14 @@ public class MainActivity extends BridgeActivity {
             "AndroidAslan"
         );
         handleCallerIntent(getIntent());
+
+        // SMS gönderim sonucunu uygulamaya bildir.
+        android.content.IntentFilter smsFilter = new android.content.IntentFilter(SMS_SENT);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(smsReceiver, smsFilter, android.content.Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(smsReceiver, smsFilter);
+        }
 
         // Kilit ekranındaki CEVAPLA / REDDET butonları için izin.
         if (Build.VERSION.SDK_INT >= 26
@@ -186,6 +220,10 @@ public class MainActivity extends BridgeActivity {
             grantResults
         );
 
+        if (requestCode == 3003) {
+            runJs("window.__smsPermission&&window.__smsPermission()");
+        }
+
         if (requestCode == PHONE_PERMISSION_REQUEST) {
             boolean allGranted = grantResults.length > 0;
 
@@ -310,6 +348,71 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class AndroidAslanBridge {
+
+        // Otomatik SMS: izin durumu ve telefondaki hatlar
+        @JavascriptInterface
+        public String smsStatus() {
+            JSONObject out = new JSONObject();
+            JSONArray sims = new JSONArray();
+            try {
+                out.put("permission", hasPermission(Manifest.permission.SEND_SMS));
+                if (Build.VERSION.SDK_INT >= 22 && hasPermission(Manifest.permission.READ_PHONE_STATE)) {
+                    android.telephony.SubscriptionManager sm = (android.telephony.SubscriptionManager)
+                            getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE);
+                    java.util.List<android.telephony.SubscriptionInfo> list = sm.getActiveSubscriptionInfoList();
+                    if (list != null) {
+                        for (android.telephony.SubscriptionInfo info : list) {
+                            sims.put(new JSONObject()
+                                    .put("id", info.getSubscriptionId())
+                                    .put("name", "SIM " + (info.getSimSlotIndex() + 1) + " · " + info.getDisplayName()));
+                        }
+                    }
+                }
+                out.put("sims", sims);
+            } catch (Exception e) {
+                android.util.Log.e("AslanHali", "SIM bilgisi okunamadı", e);
+                try { out.put("sims", sims); } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public void requestSmsPermission() {
+            runOnUiThread(() -> requestPermissions(
+                    new String[]{Manifest.permission.SEND_SMS}, 3003));
+        }
+
+        // Dönüş: "ok" (gönderime verildi), "izin" veya hata metni
+        @JavascriptInterface
+        public String sendSms(String phone, String message, String subId, String tag) {
+            if (!hasPermission(Manifest.permission.SEND_SMS)) return "izin";
+            try {
+                android.telephony.SmsManager sms = (subId != null && !subId.isEmpty() && Build.VERSION.SDK_INT >= 22)
+                        ? android.telephony.SmsManager.getSmsManagerForSubscriptionId(Integer.parseInt(subId))
+                        : android.telephony.SmsManager.getDefault();
+
+                java.util.ArrayList<String> parts = sms.divideMessage(message);
+                java.util.ArrayList<android.app.PendingIntent> sent = new java.util.ArrayList<>();
+                int code = (int) (System.currentTimeMillis() & 0xffffff);
+
+                for (int i = 0; i < parts.size(); i++) {
+                    Intent result = new Intent(SMS_SENT)
+                            .setPackage(getPackageName())
+                            .putExtra("tag", tag)
+                            .putExtra("last", i == parts.size() - 1);
+                    sent.add(android.app.PendingIntent.getBroadcast(
+                            MainActivity.this, code + i, result,
+                            android.app.PendingIntent.FLAG_ONE_SHOT
+                                    | (Build.VERSION.SDK_INT >= 23 ? android.app.PendingIntent.FLAG_IMMUTABLE : 0)));
+                }
+
+                sms.sendMultipartTextMessage(phone, null, parts, sent, null);
+                return "ok";
+            } catch (Exception e) {
+                android.util.Log.e("AslanHali", "SMS gönderilemedi", e);
+                return String.valueOf(e.getMessage());
+            }
+        }
 
         @JavascriptInterface
         public void setCallerData(String dataJson) {
