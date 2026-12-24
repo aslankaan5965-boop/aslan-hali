@@ -164,6 +164,30 @@ public class MainActivity extends BridgeActivity {
         return on != null && on.contains("CardWindowService");
     }
 
+    /* ---------- Bluetooth ---------- */
+    private static final int BT_PERMISSION = 3200;
+    private static final java.util.UUID SPP =
+            java.util.UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private static final java.util.Map<String, android.bluetooth.BluetoothSocket> btSockets =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean btAllowed() {
+        return Build.VERSION.SDK_INT < 31
+                || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void btClose(String addr) {
+        android.bluetooth.BluetoothSocket s = btSockets.remove(addr);
+        if (s != null) { try { s.close(); } catch (Exception ignored) {} }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // İzin penceresi veya Bluetooth ayarından dönünce liste yenilenir.
+        if (hasFocus) runJs("window.__btChanged&&window.__btChanged()");
+    }
+
     private void runJs(String js) {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().post(() ->
@@ -474,6 +498,97 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class AndroidAslanBridge {
+
+        /* ---------- Bluetooth: telefonda eşleştirilmiş cihazlar ---------- */
+        @JavascriptInterface
+        public String btList() {
+            JSONObject out = new JSONObject();
+            JSONArray list = new JSONArray();
+            try {
+                android.bluetooth.BluetoothAdapter a = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                boolean perm = btAllowed();
+                out.put("supported", a != null);
+                out.put("perm", perm);
+                out.put("on", a != null && perm && a.isEnabled());
+                if (a != null && perm) {
+                    for (android.bluetooth.BluetoothDevice d : a.getBondedDevices()) {
+                        JSONObject o = new JSONObject();
+                        android.bluetooth.BluetoothSocket s = btSockets.get(d.getAddress());
+                        o.put("name", d.getName() == null ? "Adsız cihaz" : d.getName());
+                        o.put("addr", d.getAddress());
+                        o.put("connected", s != null && s.isConnected());
+                        list.put(o);
+                    }
+                }
+                out.put("devices", list);
+            } catch (Exception ignored) {}
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public void btPermission() {
+            runOnUiThread(() -> {
+                if (!btAllowed()) requestPermissions(
+                        new String[]{"android.permission.BLUETOOTH_CONNECT"}, BT_PERMISSION);
+            });
+        }
+
+        @JavascriptInterface
+        public void btSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
+                catch (Exception e) { showMessage("Bluetooth ayarı açılamadı."); }
+            });
+        }
+
+        @JavascriptInterface
+        public void btConnect(final String addr) {
+            new Thread(() -> {
+                String error = "";
+                android.bluetooth.BluetoothSocket s = null;
+                try {
+                    btClose(addr);
+                    android.bluetooth.BluetoothDevice d = android.bluetooth.BluetoothAdapter
+                            .getDefaultAdapter().getRemoteDevice(addr);
+                    s = d.createRfcommSocketToServiceRecord(SPP);
+                    try {
+                        s.connect();
+                    } catch (Exception first) {
+                        try { s.close(); } catch (Exception ignored) {}
+                        s = d.createInsecureRfcommSocketToServiceRecord(SPP);
+                        s.connect();
+                    }
+                    btSockets.put(addr, s);
+                } catch (Exception e) {
+                    if (s != null) { try { s.close(); } catch (Exception ignored) {} }
+                    error = String.valueOf(e.getMessage());
+                }
+                runJs("window.__btResult&&window.__btResult(" + JSONObject.quote(addr) + ","
+                        + error.isEmpty() + "," + JSONObject.quote(error) + ")");
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void btDisconnect(String addr) {
+            btClose(addr);
+        }
+
+        @JavascriptInterface
+        public void btSend(final String addr, final String base64) {
+            new Thread(() -> {
+                boolean ok = false;
+                try {
+                    android.bluetooth.BluetoothSocket s = btSockets.get(addr);
+                    java.io.OutputStream os = s.getOutputStream();
+                    os.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT));
+                    os.flush();
+                    ok = true;
+                } catch (Exception e) {
+                    btClose(addr);
+                }
+                runJs("window.__btSent&&window.__btSent(" + ok + ")");
+            }).start();
+        }
 
         // Otomatik SMS: izin durumu ve telefondaki hatlar
         @JavascriptInterface
