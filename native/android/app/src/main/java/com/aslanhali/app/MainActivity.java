@@ -499,6 +499,19 @@ public class MainActivity extends BridgeActivity {
 
     public class AndroidAslanBridge {
 
+        /* Mesajı WhatsApp Business'ta açar; yüklü değilse normal WhatsApp'ta. */
+        @JavascriptInterface
+        public boolean openWhatsApp(String phone, String text) {
+            Uri uri = Uri.parse("whatsapp://send?phone=" + Uri.encode(phone) + "&text=" + Uri.encode(text));
+            for (String pkg : new String[]{"com.whatsapp.w4b", "com.whatsapp"}) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg));
+                    return true;
+                } catch (Exception ignored) {}
+            }
+            return false;
+        }
+
         /* ---------- Bluetooth: telefonda eşleştirilmiş cihazlar ---------- */
         @JavascriptInterface
         public String btList() {
